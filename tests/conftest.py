@@ -19,17 +19,206 @@ os.environ.setdefault(
 os.environ.setdefault("USER_ACTIVITY_LOGGING_ENABLED", "false")
 os.environ.setdefault("SUBSCRIPTION_TRIAL_EXPIRE_JOB_ENABLED", "false")
 
-from app.core.security import create_access_token
+os.environ.setdefault("LOGGING_ENABLED", "false")
+os.environ.setdefault("SECRETS_HYDRATE_ON_STARTUP", "false")
+os.environ.setdefault("STRIPE_API_KEY", "sk_test_mock")
+os.environ.setdefault("STRIPE_WEBHOOK_SECRET", "whsec_test_mock")
+os.environ.setdefault("SENDGRID_API_KEY", "SG.mock")
+
+from pathlib import Path as _Path
+_env_test = _Path(__file__).resolve().parent.parent / ".env.test"
+if _env_test.is_file():
+    for _line in _env_test.read_text(encoding="utf-8").splitlines():
+        _line = _line.strip()
+        if not _line or _line.startswith("#") or "=" not in _line:
+            continue
+        _key, _val = _line.split("=", 1)
+        os.environ.setdefault(_key.strip(), _val.strip())
+from app.core.security import create_access_token, create_refresh_token
 from app.db.session import get_db
 from app.dependencies.colors import get_color_service
 from app.dependencies.drills import get_drill_service
 from app.dependencies.vectors import get_vector_service
+from collections.abc import Generator
+from uuid import UUID
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from app.db.base import Base
+from app.models.user_account import UserAccount
+from app.core.security import create_refresh_token
+
+TRUNCATE_TABLES = (
+    "subscription_status_logs",
+    "subscriptions",
+    "audit_logs",
+    "user_activity_logs",
+    "drills",
+    "colors",
+    "vectors",
+    "user_accounts",
+)
+
+
+def _normalize_async_url(url: str) -> str:
+    """Ensure asyncpg driver prefix for PostgreSQL URLs."""
+    if url.startswith("postgresql+asyncpg://"):
+        return url
+    if url.startswith("postgresql://"):
+        return "postgresql+asyncpg://" + url[len("postgresql://") :]
+    return url
+
+
 from app.main import app
 from app.schemas.pagination import PaginationParams, build_paginated_data
 from app.schemas.color import ColorListData, ColorMutationData, build_color_list_data
 from app.schemas.drill import DrillMutationData
 from app.schemas.vector import VectorListData, VectorMutationData
 
+
+
+
+@pytest.fixture(scope="session")
+def test_database_url() -> str:
+    """Integration DB URL from TEST_DATABASE_URL or DATABASE_URL (.env.test)."""
+    url = os.environ.get("TEST_DATABASE_URL") or os.environ.get("DATABASE_URL")
+    if not url:
+        pytest.skip("TEST_DATABASE_URL or DATABASE_URL must be set for live DB tests")
+    return _normalize_async_url(url)
+
+
+@pytest.fixture(scope="session")
+def alembic_upgrade_head(test_database_url: str) -> None:
+    """Run Alembic migrations once against the test database."""
+    os.environ["DATABASE_URL"] = test_database_url
+    from alembic import command
+    from alembic.config import Config
+
+    cfg = Config(str(_Path(__file__).resolve().parent.parent / "alembic.ini"))
+    command.upgrade(cfg, "head")
+
+
+@pytest.fixture(scope="session")
+def test_async_engine(test_database_url: str, alembic_upgrade_head: None):
+    """Session-scoped async SQLAlchemy engine."""
+    engine = create_async_engine(test_database_url, pool_pre_ping=True)
+    yield engine
+    engine.sync_engine.dispose()
+
+
+@pytest.fixture
+async def db_session(test_async_engine) -> AsyncGenerator[AsyncSession, None]:
+    """Async session truncated before each test."""
+    factory = async_sessionmaker(
+        bind=test_async_engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+        autoflush=False,
+        autocommit=False,
+    )
+    async with factory() as session:
+        for table in TRUNCATE_TABLES:
+            await session.execute(text(f'TRUNCATE TABLE "{table}" RESTART IDENTITY CASCADE'))
+        await session.commit()
+        yield session
+        await session.rollback()
+
+
+@pytest.fixture
+def live_client(db_session: AsyncSession) -> Generator[TestClient, None, None]:
+    """TestClient using a real database session (no service mocks)."""
+
+    async def override_get_db() -> AsyncGenerator[AsyncSession, None]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def test_users() -> dict[str, dict[str, object]]:
+    """Five personas used across auth and data-integrity tests."""
+    from uuid import uuid4
+
+    return {
+        "admin": {"email": "admin@test.com", "role": "super_admin", "subject": str(uuid4()), "password": "TestAdmin123!", "is_active": True},
+        "regular": {"email": "user@test.com", "role": "organisation_admin", "subject": str(uuid4()), "password": "TestUser123!", "is_active": True},
+        "viewer": {"email": "viewer@test.com", "role": "player", "subject": str(uuid4()), "password": "TestViewer123!", "is_active": True},
+        "inactive": {"email": "inactive@test.com", "role": "coach", "subject": str(uuid4()), "password": "TestUser123!", "is_active": False},
+        "new": {"email": "newuser@test.com", "role": "coach", "subject": None, "password": "NewUser123!", "is_active": True},
+    }
+
+
+@pytest.fixture
+async def seeded_user_accounts(db_session: AsyncSession, test_users: dict) -> dict[str, UUID]:
+    """Persist four billing user accounts; ``new`` remains unregistered."""
+    ids: dict[str, UUID] = {}
+    for key in ("admin", "regular", "viewer", "inactive"):
+        persona = test_users[key]
+        row = UserAccount(
+            stripe_customer_id=f"cus_test_{key}",
+            email=str(persona["email"]),
+            account_status="suspended" if not persona["is_active"] else "active",
+        )
+        db_session.add(row)
+        await db_session.flush()
+        ids[key] = row.id
+    await db_session.commit()
+    return ids
+
+
+@pytest.fixture
+def admin_headers(test_users: dict) -> dict[str, str]:
+    """Super Admin Authorization header."""
+    u = test_users["admin"]
+    token = create_access_token(subject=str(u["subject"]), role=str(u["role"]))
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def regular_user_headers(test_users: dict) -> dict[str, str]:
+    """Organisation admin Authorization header."""
+    u = test_users["regular"]
+    token = create_access_token(subject=str(u["subject"]), role=str(u["role"]))
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def viewer_headers(test_users: dict) -> dict[str, str]:
+    """Player (read-only persona) Authorization header."""
+    u = test_users["viewer"]
+    token = create_access_token(subject=str(u["subject"]), role=str(u["role"]))
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def inactive_user_headers(test_users: dict) -> dict[str, str]:
+    """Inactive-account persona Authorization header."""
+    u = test_users["inactive"]
+    token = create_access_token(subject=str(u["subject"]), role=str(u["role"]))
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def refresh_token_for_admin(test_users: dict) -> str:
+    """Refresh JWT for Super Admin session renew tests."""
+    u = test_users["admin"]
+    return create_refresh_token(subject=str(u["subject"]), role=str(u["role"]))
+
+
+@pytest.fixture
+def expired_token_headers(test_users: dict) -> dict[str, str]:
+    """Expired access token for negative auth tests."""
+    from datetime import timedelta
+
+    u = test_users["regular"]
+    token = create_access_token(
+        subject=str(u["subject"]),
+        role=str(u["role"]),
+        expires_delta=timedelta(seconds=-30),
+    )
+    return {"Authorization": f"Bearer {token}"}
 
 @pytest.fixture
 def client() -> TestClient:
