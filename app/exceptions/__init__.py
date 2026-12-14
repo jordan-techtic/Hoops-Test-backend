@@ -1,6 +1,5 @@
 """HTTP and application exception utilities."""
 
-from app.exceptions.handlers import register_exception_handlers
 from app.exceptions.http import (
     ForbiddenException,
     NotFoundException,
@@ -11,5 +10,4 @@ __all__ = [
     "ForbiddenException",
     "NotFoundException",
     "UnauthorizedException",
-    "register_exception_handlers",
 ]
