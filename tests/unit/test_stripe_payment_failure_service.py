@@ -1,6 +1,6 @@
 """Unit tests for Stripe payment failure dunning service."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -58,7 +58,7 @@ async def test_suspend_after_grace_expired(monkeypatch) -> None:
         email="user@example.com",
         account_status="active",
         dunning_status="grace_period",
-        grace_period_end=datetime.now(timezone.utc) - timedelta(days=1),
+        grace_period_end=datetime.now(UTC) - timedelta(days=1),
     )
     repo = MagicMock(spec=UserAccountRepository)
     repo.get_by_stripe_customer_id = AsyncMock(side_effect=[account, account])
@@ -89,7 +89,7 @@ async def test_reactivate_on_payment_succeeded() -> None:
         email="user@example.com",
         account_status="suspended",
         dunning_status="suspended",
-        grace_period_end=datetime.now(timezone.utc),
+        grace_period_end=datetime.now(UTC),
     )
     repo = MagicMock(spec=UserAccountRepository)
     repo.get_by_stripe_customer_id = AsyncMock(side_effect=[account, account])

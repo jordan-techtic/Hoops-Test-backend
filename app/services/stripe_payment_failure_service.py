@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from loguru import logger
@@ -88,10 +88,10 @@ class StripePaymentFailureService:
         """Suspend account when grace period has ended without payment."""
         if account.dunning_status != "grace_period" or account.grace_period_end is None:
             return
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         grace_end = account.grace_period_end
         if grace_end.tzinfo is None:
-            grace_end = grace_end.replace(tzinfo=timezone.utc)
+            grace_end = grace_end.replace(tzinfo=UTC)
         if now <= grace_end:
             return
         account.account_status = "suspended"
@@ -104,7 +104,7 @@ class StripePaymentFailureService:
         if account.dunning_status == "suspended" and account.account_status == "suspended":
             await self._notify_if_possible(account, "invoice.payment_failed")
             return
-        grace_end = datetime.now(timezone.utc) + timedelta(
+        grace_end = datetime.now(UTC) + timedelta(
             days=settings.payment_dunning_grace_period_days,
         )
         account.dunning_status = "grace_period"

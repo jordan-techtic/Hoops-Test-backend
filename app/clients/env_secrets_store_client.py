@@ -2,6 +2,7 @@
 
 import os
 
+
 class EnvSecretsStoreClient:
     """
     Reads secrets from process environment variables.

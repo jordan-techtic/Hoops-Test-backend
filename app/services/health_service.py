@@ -2,6 +2,7 @@
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.db.session import verify_database_connectivity
 
 
@@ -26,4 +27,5 @@ class HealthService:
             "status": "ok",
             "database": "connected",
             "message": "API is operational",
+            "image": settings.health_status_image_url,
         }

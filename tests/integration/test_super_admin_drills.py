@@ -5,7 +5,6 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from app.exceptions.http import NotFoundException
-from app.schemas.drill import DrillMutationData
 
 
 def test_list_drills_requires_auth(client: TestClient) -> None:

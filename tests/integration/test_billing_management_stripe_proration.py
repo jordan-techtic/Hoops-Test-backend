@@ -5,10 +5,10 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
+from app.core.security import create_access_token
 from app.dependencies.billing_management import get_stripe_proration_service
 from app.main import app
 from app.schemas.billing_proration import StripeProrationData
-from app.core.security import create_access_token
 
 
 def test_proration_requires_auth(client: TestClient) -> None:

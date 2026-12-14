@@ -16,7 +16,14 @@ def _detail_response(
     detail: str | list | dict,
 ) -> JSONResponse:
     """Build a JSON response using the standard ``detail`` envelope."""
-    return JSONResponse(status_code=status_code, content={"detail": detail})
+    content: dict[str, object] = {"detail": detail}
+    if isinstance(detail, dict):
+        message = detail.get("message")
+        if isinstance(message, str):
+            content["error"] = message
+    elif isinstance(detail, str):
+        content["error"] = detail
+    return JSONResponse(status_code=status_code, content=content)
 
 
 def register_exception_handlers(app: FastAPI) -> None:

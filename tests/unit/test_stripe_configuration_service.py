@@ -25,15 +25,13 @@ def test_simulate_webhook_event_verifies_and_handles() -> None:
     service = StripeConfigurationService()
     with patch.object(service, "resolve_api_key", return_value="sk_test"):
         with patch.object(service, "resolve_webhook_secret", return_value="whsec_test"):
-            with patch("app.services.stripe_configuration_service.stripe.Webhook.generate_test_header") as mock_header:
-                mock_header.return_value = "t=1,v1=abc"
-                with patch("app.services.stripe_configuration_service.StripeClient") as mock_cls:
-                    instance = mock_cls.return_value
-                    instance.construct_webhook_event.return_value = {
-                        "id": "evt_test",
-                        "type": "payment_intent.payment_failed",
-                    }
-                    result = service.simulate_webhook_event()
+            with patch("app.services.stripe_configuration_service.StripeClient") as mock_cls:
+                instance = mock_cls.return_value
+                instance.construct_webhook_event.return_value = {
+                    "id": "evt_test",
+                    "type": "payment_intent.payment_failed",
+                }
+                result = service.simulate_webhook_event()
     assert result["verified"] is True
     instance.handle_webhook.assert_called_once()
 

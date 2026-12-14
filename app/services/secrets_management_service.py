@@ -9,7 +9,11 @@ from loguru import logger
 
 from app.clients.secrets_store_factory import build_secrets_store_client
 from app.core.secret_names import ManagedSecretName
-from app.core.secrets import SecretAccessDeniedError, SecretNotFoundError, SecretsStoreClient
+from app.core.secrets import (
+    SecretAccessDeniedError,
+    SecretNotFoundError,
+    SecretsStoreClient,
+)
 from app.core.secrets_policy import identity_may_access_secret
 
 if TYPE_CHECKING:

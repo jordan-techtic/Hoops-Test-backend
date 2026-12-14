@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
+import time
 from typing import Any
-
-import stripe
 
 from app.core.config import settings
 from app.core.secret_names import ManagedSecretName
@@ -104,10 +105,14 @@ class StripeConfigurationService:
             "data": {"object": {"id": "pi_test_simulated"}},
         }
         payload = json.dumps(payload_dict).encode("utf-8")
-        signature = stripe.Webhook.generate_test_header(
-            payload=payload,
-            secret=webhook_secret,
-        )
+        timestamp = int(time.time())
+        signed_payload = f"{timestamp}.{payload.decode('utf-8')}"
+        digest = hmac.new(
+            webhook_secret.encode("utf-8"),
+            signed_payload.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+        signature = f"t={timestamp},v1={digest}"
         client = StripeClient(api_key=self.resolve_api_key())
         event = client.construct_webhook_event(
             payload=payload,

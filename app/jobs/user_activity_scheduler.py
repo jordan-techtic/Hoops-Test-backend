@@ -8,7 +8,10 @@ from functools import lru_cache
 from loguru import logger
 
 from app.core.config import settings
-from app.services.user_activity_service import UserActivityService, get_user_activity_service
+from app.services.user_activity_service import (
+    UserActivityService,
+    get_user_activity_service,
+)
 
 
 class UserActivityScheduler:
@@ -30,7 +33,7 @@ class UserActivityScheduler:
         while not self._stop_event.is_set():
             try:
                 await asyncio.wait_for(self._stop_event.wait(), timeout=interval)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
             if self._stop_event.is_set():
                 break

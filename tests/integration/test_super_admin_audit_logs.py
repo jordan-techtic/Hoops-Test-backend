@@ -1,6 +1,6 @@
 """Integration tests for super-admin audit log endpoints."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -37,7 +37,7 @@ def test_list_audit_logs_success(
     """GET returns paginated audit logs."""
     log_id = uuid4()
     user_id = uuid4()
-    ts = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
+    ts = datetime(2026, 12, 14, 10, 0, tzinfo=UTC)
     item = AuditLogItemResponse(
         log_id=log_id,
         action="Changed plan from Basic to Premium",

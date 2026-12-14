@@ -2,7 +2,7 @@
 
 from fastapi.testclient import TestClient
 
-from app.core.security import create_access_token, create_refresh_token
+from app.core.security import create_refresh_token
 
 
 def test_get_session_requires_auth(client: TestClient) -> None:

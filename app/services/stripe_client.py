@@ -124,10 +124,12 @@ class StripeClient:
             customer = subscription.get("customer")
             customer_id = customer if isinstance(customer, str) else customer.get("id")
 
-            invoice = stripe.Invoice.upcoming(
+            invoice = stripe.Invoice.create_preview(
                 customer=customer_id,
                 subscription=subscription_id,
-                subscription_items=[{"id": item_id, "price": new_plan_id}],
+                subscription_details={
+                    "items": [{"id": item_id, "price": new_plan_id}],
+                },
             )
             proration_cents = 0
             lines = invoice.get("lines", {}).get("data", [])

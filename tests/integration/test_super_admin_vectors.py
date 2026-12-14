@@ -1,6 +1,6 @@
 """Integration tests for super-admin vector endpoints."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -31,7 +31,7 @@ def test_list_vectors_success(
     mock_vector_service,
 ) -> None:
     """GET returns paginated success envelope."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     item = VectorItemResponse(
         id=uuid4(),
         vector_data=VectorDataSchema(lines=[], baskets=[]),

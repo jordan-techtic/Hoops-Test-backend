@@ -82,7 +82,7 @@ class BillingEmailDispatchService:
                 status="completed",
                 message="Email accepted by SendGrid",
             )
-        except SendGridClientError as exc:
+        except SendGridClientError:
             logger.warning(
                 "Billing email dispatch failed event={event} email={email}",
                 event=body.event_type,

@@ -7,8 +7,27 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.core.config import settings
 
+
+def normalize_async_database_url(url: str) -> str:
+    """
+    Ensure the SQLAlchemy URL uses the asyncpg driver.
+
+    Plain ``postgresql://`` URLs default to the psycopg (v3) driver, which is not
+    a runtime dependency of this service.
+    """
+    if url.startswith("postgresql+asyncpg://"):
+        return url
+    if url.startswith("postgresql+psycopg2://"):
+        return "postgresql+asyncpg://" + url[len("postgresql+psycopg2://") :]
+    if url.startswith("postgresql+psycopg://"):
+        return "postgresql+asyncpg://" + url[len("postgresql+psycopg://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+asyncpg://" + url[len("postgresql://") :]
+    return url
+
+
 engine = create_async_engine(
-    settings.database_url,
+    normalize_async_database_url(settings.database_url),
     pool_pre_ping=True,
     echo=settings.environment == "development",
 )

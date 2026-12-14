@@ -187,7 +187,7 @@ def test_calculate_and_apply_proration_success(api_key_patch) -> None:
     with patch(
         "app.services.stripe_client.stripe.Subscription.retrieve",
     ) as mock_retrieve, patch(
-        "app.services.stripe_client.stripe.Invoice.upcoming",
+        "app.services.stripe_client.stripe.Invoice.create_preview",
     ) as mock_upcoming, patch(
         "app.services.stripe_client.stripe.Subscription.modify",
     ) as mock_modify:

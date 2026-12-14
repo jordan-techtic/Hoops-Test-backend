@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from loguru import logger
@@ -55,7 +55,7 @@ class CentralizedLoggingService:
             JSON-serializable log dictionary.
         """
         entry: dict[str, Any] = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "level": level,
             "message": message,
             "source": source,
@@ -103,7 +103,7 @@ class CentralizedLoggingService:
             record.setdefault("service", settings.logging_service_name)
             record.setdefault("environment", settings.environment)
             if "timestamp" not in record:
-                record["timestamp"] = datetime.now(timezone.utc).isoformat()
+                record["timestamp"] = datetime.now(UTC).isoformat()
             normalized.append(record)
         return self._client.send_batch(normalized)
 

@@ -1,12 +1,14 @@
 """Audit logging for subscription changes."""
 
 from loguru import logger
-
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import TokenPayload
 from app.repositories.audit_log_repository import AuditLogRepository
-from app.schemas.audit_log import SubscriptionChangeAuditData, SubscriptionChangeAuditRequest
+from app.schemas.audit_log import (
+    SubscriptionChangeAuditData,
+    SubscriptionChangeAuditRequest,
+)
 
 
 class SubscriptionAuditService:

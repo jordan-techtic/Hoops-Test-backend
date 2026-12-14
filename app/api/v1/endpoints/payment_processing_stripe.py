@@ -118,7 +118,7 @@ async def handle_stripe_payment_failure(
     request: Request,
     service: Annotated[StripePaymentFailureService, Depends(get_stripe_payment_failure_service)],
     stripe_signature: Annotated[
-        str,
+        str | None,
         Header(
             alias="Stripe-Signature",
             description=(
@@ -127,7 +127,7 @@ async def handle_stripe_payment_failure(
             ),
             examples=["t=1492774577,v1=5257a869e7ecebeda32affa62cdca3fa51cad7e0a0389f3866a854b7557ffd4f"],
         ),
-    ],
+    ] = None,
 ) -> SuccessResponse[StripePaymentFailureData]:
     """Process a verified Stripe payment webhook."""
     if not stripe_signature or not stripe_signature.strip():

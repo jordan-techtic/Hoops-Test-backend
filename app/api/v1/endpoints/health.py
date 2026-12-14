@@ -28,9 +28,14 @@ _health_service = HealthService()
             "content": {
                 "application/json": {
                     "example": {
+                        "id": "00000000-0000-4000-8000-000000000001",
                         "status": "ok",
                         "database": "connected",
                         "message": "API is operational",
+                        "description": "API and database connectivity status for Super Admin mobile clients",
+                        "error": None,
+                        "link": "/api/v1/health",
+                        "image": "/assets/super-admin/court-lines-basket-diagram.png",
                     }
                 }
             },

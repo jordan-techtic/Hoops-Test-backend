@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from loguru import logger
@@ -50,7 +50,7 @@ class TrialSubscriptionExpireService:
         Returns:
             Summary of expired subscriptions.
         """
-        reference = as_of or datetime.now(timezone.utc)
+        reference = as_of or datetime.now(UTC)
 
         async def _run(session: AsyncSession) -> TrialExpireRunResult:
             repo = SubscriptionRepository(session)

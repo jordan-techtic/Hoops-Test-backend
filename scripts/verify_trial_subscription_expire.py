@@ -4,7 +4,9 @@
 import asyncio
 import sys
 
-from app.services.trial_subscription_expire_service import run_trial_subscription_expire_job
+from app.services.trial_subscription_expire_service import (
+    run_trial_subscription_expire_job,
+)
 
 
 async def main() -> int:

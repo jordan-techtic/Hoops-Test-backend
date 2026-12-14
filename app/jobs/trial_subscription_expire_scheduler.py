@@ -8,7 +8,9 @@ from functools import lru_cache
 from loguru import logger
 
 from app.core.config import settings
-from app.services.trial_subscription_expire_service import run_trial_subscription_expire_job
+from app.services.trial_subscription_expire_service import (
+    run_trial_subscription_expire_job,
+)
 
 
 class TrialSubscriptionExpireScheduler:
@@ -29,7 +31,7 @@ class TrialSubscriptionExpireScheduler:
         while not self._stop_event.is_set():
             try:
                 await asyncio.wait_for(self._stop_event.wait(), timeout=interval)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
             if self._stop_event.is_set():
                 break

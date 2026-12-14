@@ -1,6 +1,5 @@
 """Unit tests for environment secrets store."""
 
-import os
 
 from app.clients.env_secrets_store_client import EnvSecretsStoreClient
 

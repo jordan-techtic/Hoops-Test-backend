@@ -1,13 +1,15 @@
 """Unit tests for trial subscription auto-expiration."""
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
 
 from app.models.subscription import Subscription
-from app.services.trial_subscription_expire_service import TrialSubscriptionExpireService
+from app.services.trial_subscription_expire_service import (
+    TrialSubscriptionExpireService,
+)
 
 
 @pytest.mark.asyncio
@@ -19,7 +21,7 @@ async def test_expire_eligible_trials_updates_status(monkeypatch) -> None:
         id=sub_id,
         status="trial",
         plan_type="trial",
-        started_at=datetime.now(timezone.utc) - timedelta(days=31),
+        started_at=datetime.now(UTC) - timedelta(days=31),
         expiry_date=expiry,
     )
     expired = Subscription(
@@ -52,7 +54,9 @@ async def test_expire_eligible_trials_updates_status(monkeypatch) -> None:
 @pytest.mark.asyncio
 async def test_expire_skipped_when_job_disabled(monkeypatch) -> None:
     """Disabled job returns zero expired subscriptions."""
-    from app.services.trial_subscription_expire_service import run_trial_subscription_expire_job
+    from app.services.trial_subscription_expire_service import (
+        run_trial_subscription_expire_job,
+    )
 
     monkeypatch.setattr(
         "app.services.trial_subscription_expire_service.settings.subscription_trial_expire_job_enabled",

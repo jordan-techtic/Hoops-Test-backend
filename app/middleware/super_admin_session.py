@@ -5,7 +5,7 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from app.core.security import TokenPayload, decode_token
+from app.core.security import decode_token
 from app.dependencies.rbac import SUPER_ADMIN_ROLE
 
 SUPER_ADMIN_API_PREFIX = "/api/v1/super-admin"

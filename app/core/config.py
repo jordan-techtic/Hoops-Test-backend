@@ -28,6 +28,10 @@ class Settings(BaseSettings):
         default="http://localhost:3000",
         description="Comma-separated allowed CORS origins",
     )
+    health_status_image_url: str = Field(
+        default="/assets/super-admin/court-lines-basket-diagram.png",
+        description="Diagram image URL returned by GET /health for mobile bootstrap",
+    )
 
     jwt_secret: str = Field(
         default="dev-insecure-jwt-secret-change-in-production",

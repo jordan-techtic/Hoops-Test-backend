@@ -7,7 +7,10 @@ from fastapi import APIRouter, Depends, status
 from app.core.security import TokenPayload
 from app.dependencies.audit_system import get_subscription_audit_service
 from app.dependencies.auth import get_current_user
-from app.schemas.audit_log import SubscriptionChangeAuditData, SubscriptionChangeAuditRequest
+from app.schemas.audit_log import (
+    SubscriptionChangeAuditData,
+    SubscriptionChangeAuditRequest,
+)
 from app.schemas.response import SuccessResponse
 from app.services.subscription_audit_service import SubscriptionAuditService
 

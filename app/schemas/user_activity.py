@@ -1,7 +1,7 @@
 """Schemas for user activity logging pipeline."""
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from pydantic import BaseModel, Field
 
@@ -14,7 +14,7 @@ class UserActivityEntry(BaseModel):
     user_id: uuid.UUID = Field(description="User identifier (UUID)")
     action: str = Field(min_length=1, max_length=255, description="Activity label")
     timestamp: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+        default_factory=lambda: datetime.now(UTC),
         description="When the activity occurred (UTC)",
     )
 

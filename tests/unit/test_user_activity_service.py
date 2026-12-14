@@ -11,8 +11,12 @@ from app.services.user_activity_service import UserActivityService
 
 
 @pytest.mark.asyncio
-async def test_buffer_drain_returns_enqueued_entries() -> None:
+async def test_buffer_drain_returns_enqueued_entries(monkeypatch) -> None:
     """Buffered events are returned once on drain."""
+    monkeypatch.setattr(
+        "app.services.user_activity_service.settings.user_activity_logging_enabled",
+        True,
+    )
     buffer = UserActivityBuffer()
     service = UserActivityService(buffer=buffer)
     user_id = uuid4()
@@ -39,8 +43,12 @@ def test_subject_to_user_id_hashes_non_uuid() -> None:
 
 
 @pytest.mark.asyncio
-async def test_record_login_attempt_failed_uses_unknown_user() -> None:
+async def test_record_login_attempt_failed_uses_unknown_user(monkeypatch) -> None:
     """Failed login attempts without a subject use the unknown user id."""
+    monkeypatch.setattr(
+        "app.services.user_activity_service.settings.user_activity_logging_enabled",
+        True,
+    )
     buffer = UserActivityBuffer()
     service = UserActivityService(buffer=buffer)
     await service.record_login_attempt(subject=None, success=False)
@@ -52,6 +60,10 @@ async def test_record_login_attempt_failed_uses_unknown_user() -> None:
 @pytest.mark.asyncio
 async def test_flush_persists_via_repository(monkeypatch) -> None:
     """Flush delegates bulk insert to the repository."""
+    monkeypatch.setattr(
+        "app.services.user_activity_service.settings.user_activity_logging_enabled",
+        True,
+    )
     buffer = UserActivityBuffer()
     service = UserActivityService(buffer=buffer)
     await service.record_action(uuid4(), "page_visit")

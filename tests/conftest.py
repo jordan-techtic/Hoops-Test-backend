@@ -1,51 +1,67 @@
 """Pytest fixtures."""
 
 import os
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Generator
+from pathlib import Path as _Path
 from unittest.mock import AsyncMock
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-os.environ.setdefault(
-    "JWT_SECRET",
-    "test-jwt-secret-key-minimum-sixteen",
-)
-os.environ.setdefault(
-    "DATABASE_URL",
-    "postgresql+asyncpg://postgres:postgres@localhost:5432/hoops_test",
-)
-os.environ.setdefault("USER_ACTIVITY_LOGGING_ENABLED", "false")
-os.environ.setdefault("SUBSCRIPTION_TRIAL_EXPIRE_JOB_ENABLED", "false")
 
-os.environ.setdefault("LOGGING_ENABLED", "false")
-os.environ.setdefault("SECRETS_HYDRATE_ON_STARTUP", "false")
-os.environ.setdefault("STRIPE_API_KEY", "sk_test_mock")
-os.environ.setdefault("STRIPE_WEBHOOK_SECRET", "whsec_test_mock")
-os.environ.setdefault("SENDGRID_API_KEY", "SG.mock")
+def _normalize_async_url(url: str) -> str:
+    """Map generic PostgreSQL URLs to asyncpg for SQLAlchemy asyncio."""
+    if url.startswith("postgresql+asyncpg://"):
+        return url
+    if url.startswith("postgresql+psycopg2://"):
+        return "postgresql+asyncpg://" + url[len("postgresql+psycopg2://") :]
+    if url.startswith("postgresql+psycopg://"):
+        return "postgresql+asyncpg://" + url[len("postgresql+psycopg://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+asyncpg://" + url[len("postgresql://") :]
+    return url
 
-from pathlib import Path as _Path
-_env_test = _Path(__file__).resolve().parent.parent / ".env.test"
-if _env_test.is_file():
-    for _line in _env_test.read_text(encoding="utf-8").splitlines():
-        _line = _line.strip()
-        if not _line or _line.startswith("#") or "=" not in _line:
-            continue
-        _key, _val = _line.split("=", 1)
-        os.environ.setdefault(_key.strip(), _val.strip())
+
+def _bootstrap_test_environment() -> None:
+    """Configure env vars before importing application modules."""
+    os.environ.setdefault("JWT_SECRET", "test-jwt-secret-key-minimum-sixteen")
+    os.environ.setdefault("USER_ACTIVITY_LOGGING_ENABLED", "false")
+    os.environ.setdefault("SUBSCRIPTION_TRIAL_EXPIRE_JOB_ENABLED", "false")
+    os.environ.setdefault("LOGGING_ENABLED", "false")
+    os.environ.setdefault("SECRETS_HYDRATE_ON_STARTUP", "false")
+    os.environ.setdefault("STRIPE_API_KEY", "sk_test_mock")
+    os.environ.setdefault("STRIPE_WEBHOOK_SECRET", "whsec_test_mock")
+    os.environ.setdefault("SENDGRID_API_KEY", "SG.mock")
+
+    _env_test = _Path(__file__).resolve().parent.parent / ".env.test"
+    if _env_test.is_file():
+        for _line in _env_test.read_text(encoding="utf-8").splitlines():
+            _line = _line.strip()
+            if not _line or _line.startswith("#") or "=" not in _line:
+                continue
+            _key, _val = _line.split("=", 1)
+            os.environ.setdefault(_key.strip(), _val.strip())
+
+    os.environ.setdefault(
+        "DATABASE_URL",
+        "postgresql://postgres:postgres@localhost:5432/project_296d9bda",
+    )
+    for _key in ("DATABASE_URL", "TEST_DATABASE_URL"):
+        if os.environ.get(_key):
+            os.environ[_key] = _normalize_async_url(os.environ[_key])
+
+
+_bootstrap_test_environment()
+
 from app.core.security import create_access_token, create_refresh_token
 from app.db.session import get_db
 from app.dependencies.colors import get_color_service
 from app.dependencies.drills import get_drill_service
 from app.dependencies.vectors import get_vector_service
-from collections.abc import Generator
-from uuid import UUID
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from app.db.base import Base
 from app.models.user_account import UserAccount
-from app.core.security import create_refresh_token
 
 TRUNCATE_TABLES = (
     "subscription_status_logs",
@@ -59,22 +75,11 @@ TRUNCATE_TABLES = (
 )
 
 
-def _normalize_async_url(url: str) -> str:
-    """Ensure asyncpg driver prefix for PostgreSQL URLs."""
-    if url.startswith("postgresql+asyncpg://"):
-        return url
-    if url.startswith("postgresql://"):
-        return "postgresql+asyncpg://" + url[len("postgresql://") :]
-    return url
-
-
 from app.main import app
-from app.schemas.pagination import PaginationParams, build_paginated_data
 from app.schemas.color import ColorListData, ColorMutationData, build_color_list_data
 from app.schemas.drill import DrillMutationData
+from app.schemas.pagination import build_paginated_data
 from app.schemas.vector import VectorListData, VectorMutationData
-
-
 
 
 @pytest.fixture(scope="session")
@@ -83,7 +88,7 @@ def test_database_url() -> str:
     url = os.environ.get("TEST_DATABASE_URL") or os.environ.get("DATABASE_URL")
     if not url:
         pytest.skip("TEST_DATABASE_URL or DATABASE_URL must be set for live DB tests")
-    return _normalize_async_url(url)
+    return url
 
 
 @pytest.fixture(scope="session")

@@ -11,8 +11,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal
 from app.repositories.user_activity_log_repository import UserActivityLogRepository
-from app.schemas.user_activity import UNKNOWN_USER_ID, UserActivityEntry, subject_to_user_id
-from app.services.user_activity_buffer import UserActivityBuffer, get_user_activity_buffer
+from app.schemas.user_activity import (
+    UNKNOWN_USER_ID,
+    UserActivityEntry,
+    subject_to_user_id,
+)
+from app.services.user_activity_buffer import (
+    UserActivityBuffer,
+    get_user_activity_buffer,
+)
 
 
 class UserActivityService:

@@ -4,10 +4,10 @@
 import os
 import sys
 
+from app.clients.env_secrets_store_client import EnvSecretsStoreClient
 from app.core.config import settings
 from app.core.secret_names import ManagedSecretName
 from app.services.secrets_management_service import SecretsManagementService
-from app.clients.env_secrets_store_client import EnvSecretsStoreClient
 
 
 def main() -> int:

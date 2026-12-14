@@ -2,14 +2,11 @@
 
 from uuid import uuid4
 
-import pytest
 from fastapi.testclient import TestClient
 
 from app.exceptions.http import ConflictException, NotFoundException
 from app.schemas.color import (
     ColorItemResponse,
-    ColorListData,
-    ColorMutationData,
     build_color_list_data,
 )
 

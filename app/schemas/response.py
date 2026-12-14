@@ -12,6 +12,10 @@ class SuccessResponse(BaseModel, Generic[T]):
 
     success: bool = Field(default=True, description="Always true for successful responses")
     message: str = Field(description="Human-readable summary for UI toasts", examples=["OK"])
+    error: str | None = Field(
+        default=None,
+        description="Null on success; present on error responses for uniform mobile parsing",
+    )
     data: T = Field(description="Response payload")
 
 

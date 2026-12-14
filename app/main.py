@@ -11,18 +11,18 @@ from starlette.middleware.cors import CORSMiddleware
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.core.logging import setup_logging
-from app.services.centralized_logging_service import get_centralized_logging_service
-from app.services.secrets_management_service import get_secrets_management_service
 from app.exceptions.handlers import register_exception_handlers
-from app.middleware.cors import get_cors_middleware_kwargs
-from app.middleware.jwt import JWTContextMiddleware
 from app.jobs.trial_subscription_expire_scheduler import (
     get_trial_subscription_expire_scheduler,
 )
 from app.jobs.user_activity_scheduler import get_user_activity_scheduler
+from app.middleware.cors import get_cors_middleware_kwargs
+from app.middleware.jwt import JWTContextMiddleware
 from app.middleware.logging import LoggingMiddleware
 from app.middleware.super_admin_session import SuperAdminSessionMiddleware
 from app.middleware.user_activity import UserActivityMiddleware
+from app.services.centralized_logging_service import get_centralized_logging_service
+from app.services.secrets_management_service import get_secrets_management_service
 
 
 @asynccontextmanager

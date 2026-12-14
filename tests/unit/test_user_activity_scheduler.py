@@ -4,9 +4,9 @@ import asyncio
 
 import pytest
 
-from app.services.user_activity_service import UserActivityService
-from app.services.user_activity_buffer import UserActivityBuffer
 from app.jobs.user_activity_scheduler import UserActivityScheduler
+from app.services.user_activity_buffer import UserActivityBuffer
+from app.services.user_activity_service import UserActivityService
 
 
 @pytest.mark.asyncio

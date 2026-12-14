@@ -1,6 +1,6 @@
 """Unit tests for SuperAdminAuditLogService."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -16,7 +16,7 @@ async def test_list_audit_logs_maps_fields() -> None:
     """Service maps ORM rows to ticket fields."""
     log_id = uuid4()
     user_id = uuid4()
-    created = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
+    created = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
     entry = AuditLog(
         id=log_id,
         user_id=user_id,

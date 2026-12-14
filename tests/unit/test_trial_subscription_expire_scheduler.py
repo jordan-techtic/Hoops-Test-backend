@@ -4,7 +4,9 @@ import asyncio
 
 import pytest
 
-from app.jobs.trial_subscription_expire_scheduler import TrialSubscriptionExpireScheduler
+from app.jobs.trial_subscription_expire_scheduler import (
+    TrialSubscriptionExpireScheduler,
+)
 
 
 @pytest.mark.asyncio
@@ -15,7 +17,6 @@ async def test_scheduler_invokes_job(monkeypatch) -> None:
     async def fake_job():
         nonlocal calls
         calls += 1
-        return None
 
     monkeypatch.setattr(
         "app.jobs.trial_subscription_expire_scheduler.settings.subscription_trial_expire_job_enabled",
