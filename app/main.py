@@ -77,7 +77,48 @@ def create_app() -> FastAPI:
 
     app.include_router(api_router, prefix="/api/v1")
 
+    _configure_openapi_documentation(app)
+
     return app
+
+
+def _configure_openapi_documentation(app: FastAPI) -> None:
+    """Attach human-friendly auth docs and mark public routes in OpenAPI."""
+
+    def custom_openapi():
+        if app.openapi_schema:
+            return app.openapi_schema
+        from fastapi.openapi.utils import get_openapi
+
+        schema = get_openapi(
+            title=app.title,
+            version=app.version,
+            description=app.description,
+            routes=app.routes,
+        )
+        bearer = schema.setdefault("components", {}).setdefault("securitySchemes", {}).get(
+            "HTTPBearer",
+        )
+        if isinstance(bearer, dict):
+            bearer["description"] = (
+                "JWT Bearer access token (HS256). Include role claims for Super Admin, "
+                "Organisation admin, Coach, or Player. Routes showing a lock require a "
+                "valid token unless documented as public webhooks."
+            )
+            bearer["bearerFormat"] = "JWT"
+        public_paths = {
+            ("/api/v1/health", "get"),
+            ("/api/v1/payment-processing/stripe/failure", "post"),
+        }
+        for path, method in public_paths:
+            operations = schema.get("paths", {}).get(path, {})
+            if method in operations:
+                operations[method]["security"] = []
+        app.openapi_schema = schema
+        return schema
+
+    app.openapi = custom_openapi  # type: ignore[method-assign]
+
 
 
 app = create_app()

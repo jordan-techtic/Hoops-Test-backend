@@ -3,7 +3,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Path, status
 
 from app.dependencies.rbac import require_super_admin
 from app.dependencies.vectors import get_vector_service
@@ -98,7 +98,13 @@ async def list_vectors(
     response_model=SuccessResponse[VectorMutationData],
     status_code=status.HTTP_201_CREATED,
     summary="Create vector configuration",
-    description="Creates a new editable court lines and basket vector configuration.",
+    description=(
+        "Creates a new editable court lines and basket vector configuration for the "
+        "Court lines and basket screen. Persists ``vector_data.lines`` and "
+        "``vector_data.baskets`` with optional ``name``, ``description``, and ``link``. "
+        "Requires Super Admin JWT."
+    ),
+    operation_id="createSuperAdminVector",
     responses={
         201: {"description": "Vector configuration created"},
         **COMMON_ERRORS,
@@ -140,7 +146,10 @@ async def create_vector(
     },
 )
 async def update_vector(
-    vector_id: UUID,
+    vector_id: Annotated[
+        UUID,
+        Path(description="Vector configuration UUID", examples=["550e8400-e29b-41d4-a716-446655440000"]),
+    ],
     body: VectorUpdateRequest,
     _admin: Annotated[object, Depends(require_super_admin)],
     service: Annotated[VectorService, Depends(get_vector_service)],
@@ -175,7 +184,10 @@ async def update_vector(
     },
 )
 async def delete_vector(
-    vector_id: UUID,
+    vector_id: Annotated[
+        UUID,
+        Path(description="Vector configuration UUID", examples=["550e8400-e29b-41d4-a716-446655440000"]),
+    ],
     _admin: Annotated[object, Depends(require_super_admin)],
     service: Annotated[VectorService, Depends(get_vector_service)],
 ) -> None:
