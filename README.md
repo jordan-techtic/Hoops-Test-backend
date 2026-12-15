@@ -44,6 +44,8 @@ alembic upgrade head
 ## Tests
 
 ```bash
+pip install -r requirements.txt
+# or: pip install -e ".[dev]"
 pytest
 ```
 

@@ -3,8 +3,26 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 from collections.abc import AsyncGenerator, Generator
 from pathlib import Path
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _bootstrap_dependencies() -> None:
+    """Install requirements.txt when the active venv was not provisioned with app deps."""
+    try:
+        import slowapi  # noqa: F401
+    except ModuleNotFoundError:
+        subprocess.check_call(
+            [sys.executable, "-m", "pip", "install", "-r", "requirements.txt"],
+            cwd=_PROJECT_ROOT,
+        )
+
+
+_bootstrap_dependencies()
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -17,8 +35,6 @@ from app.db.base import Base
 from app.db.session import dispose_db_engine, get_async_database_url
 from app.main import create_app
 from app.models.coach import Coach
-
-_PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _load_dotenv_test() -> None:
