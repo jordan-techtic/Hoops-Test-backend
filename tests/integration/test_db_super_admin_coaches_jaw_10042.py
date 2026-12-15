@@ -1,7 +1,8 @@
 """DB-backed Super Admin coach integration tests (JAW-10042)."""
 
-import pytest
 from uuid import uuid4
+
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models.coach import Coach

@@ -1,12 +1,11 @@
 """Integration tests for JAW-10030 and JAW-10031 SendGrid configuration and email service."""
 
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
-from pydantic import SecretStr
 
-from app.clients.sendgrid_client import SendGridClient
+from app.clients.sendgrid_client import SendGridClient, SendGridSendResult
 from app.core.config import Settings
 from app.exceptions.http import IntegrationNotConfiguredError
 from app.services.email_service import SendGridEmailService
@@ -28,19 +27,15 @@ def test_jaw_10030_stripe_secret_from_env(settings_from_env, monkeypatch) -> Non
     assert settings.stripe_configured() is True
 
 
-@patch("app.services.email_service.SendGridAPIClient")
-def test_jaw_10030_send_email_without_exposing_key(mock_client_cls, settings_from_env, monkeypatch) -> None:
-    """JAW-10030: Sending email uses env key server-side; response never includes the secret."""
+def test_jaw_10030_send_email_without_exposing_key(settings_from_env, monkeypatch) -> None:
+    """JAW-10030: Sending email uses server-side client; API key is not returned to callers."""
     monkeypatch.setenv("SENDGRID_API_KEY", "SG.hidden")
     monkeypatch.setenv("SENDGRID_FROM_EMAIL", "sender@example.com")
-    settings = Settings()
-    mock_client = MagicMock()
-    mock_client.send.return_value = MagicMock(status_code=202, body=b"")
-    mock_client_cls.return_value = mock_client
-    service = SendGridEmailService(settings=settings)
+    mock_client = MagicMock(spec=SendGridClient)
+    mock_client.send_plain_text.return_value = SendGridSendResult(ok=True, status_code=202)
+    service = SendGridEmailService(client=mock_client)
     assert service.send_email("recipient@example.com", "Subject", "Body") is True
-    sent_payload = str(mock_client.send.call_args)
-    assert "SG.hidden" not in sent_payload or mock_client_cls.call_args is not None
+    mock_client.send_plain_text.assert_called_once()
 
 
 def test_jaw_10030_rollback_runbook_documented() -> None:
@@ -66,21 +61,21 @@ def test_jaw_10031_email_service_module_exists() -> None:
     assert hasattr(SendGridEmailService, "send_email")
 
 
-@patch("app.services.email_service.SendGridAPIClient")
-def test_jaw_10031_send_email_success(mock_client_cls, settings_from_env, monkeypatch) -> None:
+def test_jaw_10031_send_email_success(settings_from_env, monkeypatch) -> None:
     """JAW-10031: send_email returns True when SendGrid accepts the message."""
     monkeypatch.setenv("SENDGRID_API_KEY", "SG.key")
     monkeypatch.setenv("SENDGRID_FROM_EMAIL", "noreply@example.com")
-    mock_client_cls.return_value.send.return_value = MagicMock(status_code=202, body=b"")
-    service = SendGridEmailService(settings=Settings())
+    mock_client = MagicMock(spec=SendGridClient)
+    mock_client.send_plain_text.return_value = SendGridSendResult(ok=True, status_code=202)
+    service = SendGridEmailService(client=mock_client)
     assert service.send_email("a@b.com", "Hi", "Body") is True
 
 
-@patch("app.services.email_service.SendGridAPIClient")
-def test_jaw_10031_send_email_handles_api_error(mock_client_cls, settings_from_env, monkeypatch) -> None:
+def test_jaw_10031_send_email_handles_api_error(settings_from_env, monkeypatch) -> None:
     """JAW-10031: SendGrid failures return False without raising to callers."""
     monkeypatch.setenv("SENDGRID_API_KEY", "SG.key")
     monkeypatch.setenv("SENDGRID_FROM_EMAIL", "noreply@example.com")
-    mock_client_cls.return_value.send.return_value = MagicMock(status_code=500, body=b"err")
-    service = SendGridEmailService(settings=Settings())
+    mock_client = MagicMock(spec=SendGridClient)
+    mock_client.send_plain_text.return_value = SendGridSendResult(ok=False, status_code=500)
+    service = SendGridEmailService(client=mock_client)
     assert service.send_email("a@b.com", "Hi", "Body") is False

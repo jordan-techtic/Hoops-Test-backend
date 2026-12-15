@@ -25,6 +25,9 @@ def sample_coach(coach_id):
         organisation="Example Org",
         team="Team A",
         status="active",
+        phone_number="123-456-7890",
+        phone="123-456-7890",
+        address="123 Example Street",
         description="Example Org — Team A",
     )
 

@@ -30,6 +30,7 @@ class OrganisationService:
     def _to_response(organisation: Organisation) -> OrganisationResponse:
         """Map ORM model to API response."""
         status = "active" if organisation.active else "inactive"
+        description = f"{organisation.contact_name} — {organisation.address}"
         return OrganisationResponse(
             id=organisation.id,
             name=organisation.name,
@@ -41,6 +42,7 @@ class OrganisationService:
             subscription_type=organisation.subscription_type,
             active=organisation.active,
             status=status,
+            description=description,
         )
 
     async def list_organisations(

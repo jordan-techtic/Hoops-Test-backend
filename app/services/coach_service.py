@@ -32,6 +32,7 @@ class CoachService:
     def _to_response(coach: Coach) -> CoachResponse:
         """Map ORM model to API response."""
         description = f"{coach.organisation} — {coach.team}"
+        phone_number = coach.phone_number or ""
         return CoachResponse(
             id=coach.id,
             name=coach.name,
@@ -39,6 +40,9 @@ class CoachService:
             organisation=coach.organisation,
             team=coach.team,
             status=coach.status,
+            phone_number=phone_number,
+            phone=phone_number,
+            address=coach.address or "",
             description=description,
         )
 
@@ -110,6 +114,8 @@ class CoachService:
             updates["name"] = updates["name"].strip()
         if "team" in updates and isinstance(updates["team"], str):
             updates["team"] = updates["team"].strip()
+        if "address" in updates and isinstance(updates["address"], str):
+            updates["address"] = updates["address"].strip()
         for field, value in updates.items():
             setattr(coach, field, value)
         saved = await self._repository.save(coach)

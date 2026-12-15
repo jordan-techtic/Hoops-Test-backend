@@ -6,10 +6,10 @@ from fastapi import APIRouter, Depends, status
 
 from app.dependencies.auth import get_current_user
 from app.dependencies.sendgrid_integration import get_sendgrid_integration_service
-from app.schemas.common import ErrorResponse
+from app.schemas.common import OPENAPI_ERRORS_PUBLIC, OPENAPI_ERRORS_SYNC, ErrorResponse
 from app.schemas.sendgrid import (
-    SendGridSyncSuccessResponse,
     SendGridSyncResultData,
+    SendGridSyncSuccessResponse,
     SendGridWebhookRequest,
     SendGridWebhookResultData,
     SendGridWebhookSuccessResponse,
@@ -18,34 +18,18 @@ from app.services.sendgrid_integration_service import SendGridIntegrationService
 
 router = APIRouter(prefix="/system/sendgrid", tags=["System — SendGrid"])
 
-_ERROR_RESPONSES = {
-    401: {
-        "description": "Missing or invalid authentication",
-        "model": ErrorResponse,
-    },
-    422: {
-        "description": "Validation error",
-        "model": ErrorResponse,
-    },
-    500: {
-        "description": "Server error",
-        "model": ErrorResponse,
-    },
-    503: {
-        "description": "SendGrid integration not configured",
-        "model": ErrorResponse,
-    },
-}
-
 
 @router.post(
     "/webhook",
     response_model=SendGridWebhookSuccessResponse,
     status_code=status.HTTP_200_OK,
+    operation_id="postSendGridWebhook",
     summary="Receive SendGrid email status webhook",
     description=(
-        "Public endpoint that ingests SendGrid delivery status events and stores them "
-        "in `email_status_updates` for UI consumption. Retries persistence on transient failures."
+        "Public endpoint (no Bearer token) that ingests SendGrid delivery status events "
+        "and persists them to `email_status_updates` for downstream UI consumption. "
+        "Configure this URL in SendGrid Event Webhook settings. Retries database writes "
+        "up to three times on transient failures."
     ),
     responses={
         200: {
@@ -64,8 +48,13 @@ _ERROR_RESPONSES = {
                 }
             },
         },
-        400: {"description": "Malformed request", "model": ErrorResponse},
-        **_ERROR_RESPONSES,
+        400: {
+            "description": "Malformed JSON request body",
+            "model": ErrorResponse,
+        },
+        422: OPENAPI_ERRORS_PUBLIC[422],
+        500: OPENAPI_ERRORS_PUBLIC[500],
+        503: OPENAPI_ERRORS_PUBLIC[503],
     },
 )
 async def sendgrid_webhook(
@@ -88,10 +77,12 @@ async def sendgrid_webhook(
     "/sync",
     response_model=SendGridSyncSuccessResponse,
     status_code=status.HTTP_200_OK,
+    operation_id="postSendGridSync",
     summary="Sync email statuses from SendGrid",
     description=(
-        "Authenticated endpoint intended for scheduled jobs. Queries SendGrid for "
-        "known recipient addresses and records any new statuses in the database."
+        "Authenticated endpoint (Bearer JWT required) for scheduled jobs. Queries SendGrid "
+        "for recipient addresses already tracked in the database and records any new delivery "
+        "statuses. Returns HTTP 503 when SendGrid credentials are not configured."
     ),
     responses={
         200: {
@@ -106,9 +97,7 @@ async def sendgrid_webhook(
                 }
             },
         },
-        401: _ERROR_RESPONSES[401],
-        500: _ERROR_RESPONSES[500],
-        503: _ERROR_RESPONSES[503],
+        **OPENAPI_ERRORS_SYNC,
     },
 )
 async def sendgrid_sync(

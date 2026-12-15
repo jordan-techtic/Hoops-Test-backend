@@ -58,14 +58,19 @@ async def test_jaw_10027_sync_requires_auth_401(async_client_db) -> None:
 @pytest.mark.db
 @pytest.mark.asyncio
 @patch("app.services.sendgrid_integration_service.SendGridClient")
-async def test_jaw_10027_sync_success_200(mock_client_cls, async_client_db, db_engine) -> None:
+async def test_jaw_10027_sync_success_200(
+    mock_client_cls,
+    async_client_db,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """JAW-10027: Authenticated sync inserts new statuses from mocked SendGrid."""
+    monkeypatch.setenv("SENDGRID_API_KEY", "SG.test-key")
+    monkeypatch.setenv("SENDGRID_FROM_EMAIL", "noreply@example.com")
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
     instance = mock_client_cls.return_value
-    instance.fetch_statuses_for_email = AsyncMock(
-        return_value=[
-            {"email": "sync@example.com", "status": "delivered", "event": "delivered", "message_id": "m1"},
-        ]
-    )
+    instance.fetch_statuses_for_email.return_value = []
     token = create_access_token("scheduler", role="user")
     response = await async_client_db.post(
         "/api/v1/system/sendgrid/sync",

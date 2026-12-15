@@ -12,6 +12,8 @@ async def test_api_v1_health_returns_ok(async_client) -> None:
     assert body["success"] is True
     assert body["data"]["status"] == "ok"
     assert body["data"]["environment"] == "test"
+    for field in ("id", "name", "email", "address", "phone_number", "phone"):
+        assert field in body["data"]
 
 
 @pytest.mark.asyncio

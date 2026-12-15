@@ -45,12 +45,44 @@ class OrganisationCreateRequest(BaseModel):
 class OrganisationUpdateRequest(BaseModel):
     """Payload for updating an organisation (partial)."""
 
-    name: str | None = Field(default=None, min_length=1, max_length=255)
-    contact_name: str | None = Field(default=None, min_length=1, max_length=255)
-    email: EmailStr | None = None
-    phone_number: str | None = Field(default=None, min_length=7, max_length=32)
-    address: str | None = Field(default=None, min_length=1, max_length=255)
-    subscription_type: SubscriptionType | None = None
+    name: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255,
+        description="Organisation display name",
+        examples=["Example Organisation"],
+    )
+    contact_name: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255,
+        description="Primary contact person",
+        examples=["John Doe"],
+    )
+    email: EmailStr | None = Field(
+        default=None,
+        description="Contact email address",
+        examples=["contact@example.com"],
+    )
+    phone_number: str | None = Field(
+        default=None,
+        min_length=7,
+        max_length=32,
+        description="Contact phone number",
+        examples=["123-456-7890"],
+    )
+    address: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255,
+        description="Postal or street address",
+        examples=["123 Example Street"],
+    )
+    subscription_type: SubscriptionType | None = Field(
+        default=None,
+        description="Subscription plan tier",
+        examples=["premium"],
+    )
 
     @field_validator("phone_number")
     @classmethod
@@ -70,16 +102,20 @@ class OrganisationStatusPatchRequest(BaseModel):
 class OrganisationResponse(BaseModel):
     """Organisation resource returned to clients."""
 
-    id: UUID
-    name: str
-    contact_name: str
-    email: str
-    phone_number: str
+    id: UUID = Field(..., description="Organisation UUID")
+    name: str = Field(..., description="Organisation name")
+    contact_name: str = Field(..., description="Primary contact name")
+    email: str = Field(..., description="Contact email address")
+    phone_number: str = Field(..., description="Contact phone number")
     phone: str = Field(..., description="Alias of phone_number for frontend compatibility")
-    address: str
-    subscription_type: str
-    active: bool
+    address: str = Field(..., description="Organisation address")
+    subscription_type: str = Field(..., description="Subscription plan code")
+    active: bool = Field(..., description="Whether the organisation is active on the platform")
     status: str = Field(..., description="active or inactive derived from active flag")
+    description: str = Field(
+        ...,
+        description="Human-readable summary for UI lists (contact and location)",
+    )
 
     model_config = {"from_attributes": True}
 

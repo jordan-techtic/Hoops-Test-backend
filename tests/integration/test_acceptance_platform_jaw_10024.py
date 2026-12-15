@@ -14,7 +14,7 @@ from app.main import create_app
 
 def test_jaw_10024_project_structure_exists() -> None:
     """JAW-10024: Required application directories are present."""
-    root = Path(__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[2]
     for relative in (
         "app/main.py",
         "app/api/v1/router.py",
@@ -57,7 +57,10 @@ def test_jaw_10024_jwt_utilities_issue_and_validate_tokens(settings_from_env) ->
 @pytest.mark.asyncio
 async def test_jaw_10024_global_error_handlers_validation_detail(async_client) -> None:
     """JAW-10024: Validation errors expose detail and field errors envelope."""
-    response = await async_client.get("/api/v1/super-admin/organisations", params={"page": 0})
+    response = await async_client.post(
+        "/api/v1/system/sendgrid/webhook",
+        json={"event": "delivered", "email": "not-an-email", "status": "delivered"},
+    )
     assert response.status_code == 422
     body = response.json()
     assert body["success"] is False
@@ -114,7 +117,6 @@ def test_jaw_10024_rate_limit_middleware_registered(database_url_env) -> None:
 
 def test_jaw_10024_cors_middleware_registered(database_url_env) -> None:
     """JAW-10024: CORS middleware is configured on the application."""
-    from app.middleware.cors import setup_cors
     app = create_app()
     # Starlette stores CORSMiddleware in user_middleware when configured
     assert any("CORS" in mw.cls.__name__ for mw in app.user_middleware)

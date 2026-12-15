@@ -1,14 +1,13 @@
 """Integration tests for Super Admin organisation endpoints."""
 
 from unittest.mock import AsyncMock, MagicMock
-
-from app.exceptions.http import NotFoundError
 from uuid import uuid4
 
 import pytest
 
 from app.core.security import create_access_token
 from app.dependencies.organisation import get_organisation_service
+from app.exceptions.http import NotFoundError
 from app.schemas.organisation import (
     OrganisationListData,
     OrganisationResponse,
@@ -36,6 +35,7 @@ def sample_organisation(organisation_id):
         subscription_type=SubscriptionType.PREMIUM.value,
         active=True,
         status="active",
+        description="John Doe — 123 Example Street",
     )
 
 

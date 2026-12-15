@@ -19,4 +19,6 @@ class Coach(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     email: Mapped[str] = mapped_column(String(320), nullable=False)
     organisation: Mapped[str] = mapped_column(String(255), nullable=False)
     team: Mapped[str] = mapped_column(String(100), nullable=False)
+    phone_number: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    address: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")

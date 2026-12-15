@@ -1,9 +1,17 @@
 """DB-backed Super Admin organisation integration tests (JAW-10041)."""
 
-import pytest
 from uuid import uuid4
 
-from tests.conftest import ORG_CREATE_JSON
+import pytest
+
+ORG_CREATE_JSON = {
+    "name": "Example Organisation",
+    "contact_name": "John Doe",
+    "email": "contact@example.com",
+    "phone_number": "123-456-7890",
+    "address": "123 Example Street",
+    "subscription_type": "premium",
+}
 
 
 @pytest.mark.db

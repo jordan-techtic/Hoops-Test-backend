@@ -25,9 +25,15 @@ def _bootstrap_dependencies() -> None:
 _bootstrap_dependencies()
 
 import pytest
+import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from app.core.config import Settings, get_settings
 from app.core.security import create_access_token
@@ -76,7 +82,7 @@ def database_url() -> str:
     return resolve_test_database_url()
 
 
-@pytest.fixture(scope="session")
+@pytest_asyncio.fixture(scope="session")
 async def db_engine(database_url: str) -> AsyncGenerator[AsyncEngine, None]:
     """Create schema once per test session."""
     settings = _test_settings(database_url)

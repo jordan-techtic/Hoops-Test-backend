@@ -60,3 +60,4 @@ async def test_to_response_includes_status_field() -> None:
     response = OrganisationService._to_response(org)
     assert response.status == "inactive"
     assert response.phone == response.phone_number
+    assert response.description == "Bob — Addr"

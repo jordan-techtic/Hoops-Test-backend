@@ -1,7 +1,7 @@
 """Application configuration loaded from environment variables."""
 
-from functools import lru_cache
 import json
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
