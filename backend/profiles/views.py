@@ -1,7 +1,7 @@
 import logging
+import mimetypes
 
 from django.contrib.auth import update_session_auth_hash
-from django.contrib.auth.models import User
 from django.db import IntegrityError, transaction
 from django.http import FileResponse, Http404
 from django.utils import timezone
@@ -11,12 +11,14 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from profiles.models import UserProfile
 from profiles.permissions import IsActiveAuthenticated
 from profiles.serializers import PasswordChangeSerializer, ProfileUpdateSerializer
 from profiles.services import (
     ProfileRetrievalError,
+    email_in_use,
     get_or_create_profile,
     serialize_profile,
     touch_profile_updated_at,
@@ -99,29 +101,26 @@ class ProfileView(APIView):
             return Response(data)
 
         new_email = validated.get("email")
-        if new_email is not None:
-            conflict = (
-                User.objects.filter(email__iexact=new_email).exclude(pk=user.pk).exists()
-            )
-            if conflict:
-                raise ProfileConflictError()
+        if new_email is not None and email_in_use(new_email, exclude_user_id=user.pk):
+            raise ProfileConflictError()
 
         profile = get_or_create_profile(user)
-        previous_manage = profile.can_manage_users
+        user_fields = [field for field in USER_FIELDS if field in validated]
+        profile_fields = [field for field in PROFILE_FIELDS if field in validated]
 
         try:
             with transaction.atomic():
-                for field in USER_FIELDS:
-                    if field in validated:
+                # Save only the submitted columns so a stale request.user/profile never
+                # writes back is_active, password, can_manage_users or activity timestamps.
+                if user_fields:
+                    for field in user_fields:
                         setattr(user, field, validated[field])
-                user.save()
+                    user.save(update_fields=user_fields)
 
-                for field in PROFILE_FIELDS:
-                    if field in validated:
-                        setattr(profile, field, validated[field])
-                profile.can_manage_users = previous_manage
+                for field in profile_fields:
+                    setattr(profile, field, validated[field])
                 touch_profile_updated_at(profile)
-                profile.save()
+                profile.save(update_fields=[*profile_fields, "updated_at"])
         except IntegrityError:
             raise ProfileConflictError() from None
         except Exception:
@@ -171,7 +170,16 @@ class PasswordChangeView(APIView):
             raise PasswordSaveError() from None
 
         update_session_auth_hash(request, user)
-        return Response({"detail": "Password changed."})
+        # Existing tokens are revoked by the password change (SIMPLE_JWT CHECK_REVOKE_TOKEN);
+        # return a fresh pair so the client stays signed in.
+        refresh = RefreshToken.for_user(user)
+        return Response(
+            {
+                "detail": "Password changed.",
+                "access": str(refresh.access_token),
+                "refresh": str(refresh),
+            }
+        )
 
 
 class PasswordLastUpdatedView(APIView):
@@ -212,4 +220,16 @@ class PrivateAvatarView(APIView):
         if not profile.avatar:
             raise Http404()
 
-        return FileResponse(profile.avatar.open("rb"), content_type="image/*")
+        try:
+            avatar_file = profile.avatar.open("rb")
+        except (FileNotFoundError, OSError):
+            logger.warning("Avatar file missing on disk for user %s", user_id)
+            raise Http404() from None
+
+        content_type, _encoding = mimetypes.guess_type(profile.avatar.name)
+        response = FileResponse(
+            avatar_file,
+            content_type=content_type or "application/octet-stream",
+        )
+        response["Cache-Control"] = "private, no-cache"
+        return response

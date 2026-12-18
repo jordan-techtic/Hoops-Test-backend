@@ -8,7 +8,7 @@ select = ["E", "F", "I", "UP", "B"]
 per-file-ignores = {"api/migrations/*.py" = ["E501"], "profiles/migrations/*.py" = ["E501"], "users/migrations/*.py" = ["E501"]}
 
 [tool.pytest.ini_options]
-DJANGO_SETTINGS_MODULE = "config.settings"
+DJANGO_SETTINGS_MODULE = "config.test_settings"
 python_files = ["test_*.py", "tests.py"]
 pythonpath = ["."]
 addopts = "-ra --tb=short"

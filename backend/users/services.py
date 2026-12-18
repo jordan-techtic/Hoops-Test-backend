@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 from django.contrib.auth.models import User
@@ -8,8 +9,12 @@ from django.db import transaction
 from django.db.models import Q, QuerySet
 
 from profiles.models import UserProfile
+from profiles.services import get_or_create_profile
 
-MANAGE_USERS_PAGE_SIZE = 20
+MANAGE_USERS_PAGE_SIZE = 6
+PAGE_PATTERN = re.compile(r"[1-9][0-9]*")
+PAGE_MAX_DIGITS = 9
+INVALID_PAGE_MESSAGE = "Invalid page: must be a positive whole number (1, 2, 3, ...)."
 ACCOUNT_STATUS_ACTIVE = "active"
 ACCOUNT_STATUS_INACTIVE = "inactive"
 FILTER_STATUSES = [ACCOUNT_STATUS_ACTIVE, ACCOUNT_STATUS_INACTIVE]
@@ -61,8 +66,9 @@ def build_filtered_user_queryset(
     queryset = User.objects.select_related("profile").all()
 
     if search:
-        term = search.strip()
-        if term:
+        # Every whitespace-separated term must match first name, last name or email, so
+        # "Jane Doe" finds first_name="Jane", last_name="Doe".
+        for term in search.split():
             queryset = queryset.filter(
                 Q(first_name__icontains=term)
                 | Q(last_name__icontains=term)
@@ -94,11 +100,12 @@ def parse_list_query_params(
     if page_raw is None or page_raw == "":
         page = 1
     else:
-        if not page_raw.isdigit() or page_raw != str(int(page_raw)):
-            raise UserListValidationError("Invalid page.")
+        # ASCII digits only: str.isdigit() accepts characters such as "²" that int() rejects.
+        if not PAGE_PATTERN.fullmatch(page_raw):
+            raise UserListValidationError(INVALID_PAGE_MESSAGE)
+        if len(page_raw) > PAGE_MAX_DIGITS:
+            raise UserListValidationError("Page out of range.")
         page = int(page_raw)
-        if page < 1:
-            raise UserListValidationError("Invalid page.")
 
     max_page = max(1, math.ceil(filtered_total / MANAGE_USERS_PAGE_SIZE))
     if filtered_total > 0 and page > max_page:
@@ -109,8 +116,15 @@ def parse_list_query_params(
     return page
 
 
+def _profile_for(user: User) -> UserProfile:
+    try:
+        return user.profile
+    except UserProfile.DoesNotExist:
+        return get_or_create_profile(user)
+
+
 def serialize_manage_user(user: User) -> dict[str, Any]:
-    profile = user.profile
+    profile = _profile_for(user)
     return {
         "id": user.pk,
         "first_name": user.first_name or "",
@@ -150,6 +164,7 @@ def update_account_status(*, actor: User, target_user_id: int, status: str) -> U
     except User.DoesNotExist as exc:
         raise User.DoesNotExist from exc
 
+    UserProfile.objects.get_or_create(user=target)
     profile = UserProfile.objects.select_for_update().get(user=target)
 
     if not desired_active:

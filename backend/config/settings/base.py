@@ -1,7 +1,9 @@
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 import environ
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
@@ -14,11 +16,17 @@ env_file = BASE_DIR / ".env"
 if env_file.is_file():
     environ.Env.read_env(env_file)
 
-SECRET_KEY = env(
-    "SECRET_KEY",
-    default="django-insecure-local-dev-only-set-secret-key-in-production",
-)
 DEBUG = env("DEBUG", default=False)
+
+_DEV_SECRET_KEY = "django-insecure-local-dev-only-set-secret-key-in-production"
+SECRET_KEY = env("SECRET_KEY", default="")
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured(
+            "SECRET_KEY is not set. Set the SECRET_KEY environment variable (or add it to "
+            "backend/.env). An insecure development key is only used when DEBUG=True."
+        )
+    SECRET_KEY = _DEV_SECRET_KEY
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 
 INSTALLED_APPS = [
@@ -98,25 +106,28 @@ FRONTEND_ORIGIN = env("FRONTEND_ORIGIN", default="http://localhost:5173")
 CORS_ALLOWED_ORIGINS = [FRONTEND_ORIGIN]
 CORS_ALLOW_CREDENTIALS = True
 
-TEST_RUNNER = "config.test_runner.EphemeralPostgresDiscoverRunner"
-
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "api.authentication.ActivityTrackingJWTAuthentication",
     ),
     "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
     "DEFAULT_RENDERER_CLASSES": ("rest_framework.renderers.JSONRenderer",),
     "EXCEPTION_HANDLER": "api.exceptions.api_exception_handler",
 }
 
-from datetime import timedelta  # noqa: E402
-
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=1),
     "ROTATE_REFRESH_TOKENS": False,
     "AUTH_HEADER_TYPES": ("Bearer",),
+    # Tokens carry a hash of the password hash; changing the password revokes them.
+    "CHECK_REVOKE_TOKEN": True,
+    "TOKEN_OBTAIN_SERIALIZER": "api.serializers.ActivityTokenObtainPairSerializer",
+    "TOKEN_REFRESH_SERIALIZER": "api.serializers.RevocationAwareTokenRefreshSerializer",
 }
+
+# profile.last_active_at is written at most once per interval per user.
+LAST_ACTIVE_UPDATE_INTERVAL = timedelta(minutes=5)
 
 LOG_LEVEL = env("LOG_LEVEL").upper()
 LOGGING = {
@@ -146,6 +157,20 @@ LOGGING = {
     },
 }
 
+EMAIL_BACKEND = env(
+    "EMAIL_BACKEND",
+    default="django.core.mail.backends.console.EmailBackend",
+)
+EMAIL_HOST = env("EMAIL_HOST", default="localhost")
+EMAIL_PORT = env.int("EMAIL_PORT", default=25)
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=False)
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="Hoops <no-reply@localhost>")
+
 INVITATION_DELIVERY = {
-    "BACKEND": "users.delivery.LoggingInvitationDelivery",
+    "BACKEND": env(
+        "INVITATION_DELIVERY_BACKEND",
+        default="users.delivery.EmailInvitationDelivery",
+    ),
 }

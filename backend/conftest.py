@@ -6,17 +6,8 @@ import testing_postgres
 
 logger = logging.getLogger("api.tests")
 
-testing_postgres.start_ephemeral_postgres_if_needed()
-
-
-def pytest_load_initial_conftests(early_config, parser, args):
-    testing_postgres.start_ephemeral_postgres_if_needed()
-
-
-@pytest.fixture(scope="session", autouse=True)
-def django_db_modify_db_settings():
-    testing_postgres.start_ephemeral_postgres_if_needed()
-    testing_postgres.configure_django_database_from_ephemeral()
+# The throwaway PostgreSQL server (if any) and the temporary MEDIA_ROOT are set up by
+# config.test_settings, which pytest loads via DJANGO_SETTINGS_MODULE in pyproject.toml.
 
 
 def pytest_unconfigure(config):

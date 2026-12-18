@@ -56,4 +56,4 @@ def test_token_obtain_pair_rejects_invalid_credentials(api_client, user):
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
     body = response.json()
     assert "detail" in body
-    assert body["code"] == "authentication_failed"
+    assert body["code"] == "no_active_account"

@@ -3,7 +3,11 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from django.conf import settings
 from django.contrib.auth.models import User
+from django.core.cache import cache
+from django.db import DatabaseError
+from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
@@ -22,6 +26,32 @@ class ProfileRetrievalError(Exception):
 def get_or_create_profile(user: User) -> UserProfile:
     profile, _ = UserProfile.objects.get_or_create(user=user)
     return profile
+
+
+def email_in_use(email: str, *, exclude_user_id: int | None = None) -> bool:
+    queryset = User.objects.filter(email__iexact=email)
+    if exclude_user_id is not None:
+        queryset = queryset.exclude(pk=exclude_user_id)
+    return queryset.exists()
+
+
+def record_user_activity(user_id: int) -> None:
+    """Set profile.last_active_at to now, at most once per LAST_ACTIVE_UPDATE_INTERVAL.
+
+    The cache short-circuits repeat calls within the interval so most requests do not touch
+    the database; the conditional UPDATE keeps the throttle correct across processes.
+    Failures are logged and never break the request.
+    """
+    interval = settings.LAST_ACTIVE_UPDATE_INTERVAL
+    if not cache.add(f"profiles:last-active:{user_id}", True, interval.total_seconds()):
+        return
+    now = timezone.now()
+    try:
+        UserProfile.objects.filter(user_id=user_id).filter(
+            Q(last_active_at__isnull=True) | Q(last_active_at__lte=now - interval)
+        ).update(last_active_at=now)
+    except DatabaseError:
+        logger.warning("Could not record activity for user %s", user_id, exc_info=True)
 
 
 def build_avatar_url(request: Request, profile: UserProfile) -> str | None:

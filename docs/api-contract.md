@@ -20,6 +20,9 @@ The API uses [Simple JWT](https://django-rest-framework-simplejwt.readthedocs.io
 2. **Authenticated requests** — send header `Authorization: Bearer <access_token>`. Accepted header type is `Bearer` only.
 3. **Refresh access token** — `POST {API_BASE_URL}/api/auth/token/refresh/` with JSON `{ "refresh": "<refresh_token>" }`. Returns a new `access` token only (refresh rotation is disabled).
 4. **Lifetimes** — access token: 30 minutes; refresh token: 1 day.
+5. **Revocation on password change** — tokens carry a hash of the user's password hash (Simple JWT `CHECK_REVOKE_TOKEN`, claim `hash_password`). After `POST /api/me/password/`, every access and refresh token issued before the change is rejected with `401` `code` `password_changed`. The password-change response contains a fresh `access`/`refresh` pair; the client should store it to stay signed in.
+6. **Inactive accounts** — a valid token for a user whose account was disabled is rejected by authentication with `401` `{ "detail": "User is inactive", "code": "user_inactive" }` on every authenticated endpoint. Login (`/api/auth/token/`) for an inactive account fails with `401` `no_active_account`.
+7. **Last activity** — `profile.last_active_at` (shown in the manage-users list) is updated on token obtain, token refresh and authenticated API requests, at most once per 5 minutes per user.
 
 Default DRF permission is `IsAuthenticated`. Endpoints that are public set `permission_classes` to `AllowAny` and/or clear `authentication_classes`.
 
@@ -49,11 +52,13 @@ Most error responses are JSON objects:
 }
 ```
 
-Field validation errors (`400`) use `code` `invalid`. The `detail` string is a single flattened message built from field keys and serializer errors (see `api.exceptions.api_exception_handler`).
+`code` is the code carried by the error (e.g. `not_authenticated`, `token_not_valid`, `user_inactive`, `password_changed`, `no_active_account`, `permission_denied`, `not_found`, `conflict`, `invalid`, `server_error`). When an error already has a `detail`/`code` structure (Simple JWT token errors), those inner values are used as-is.
 
-**Unhandled exceptions:** `500`, `{ "detail": "An unexpected error occurred.", "code": "server_error" }`.
+Field validation errors (`400`) use `code` `invalid`. The `detail` string is a single flattened message of the form `"<field>: <message>"`, joined with spaces when several fields fail (e.g. `"current_password: Incorrect password."`). Non-field messages are returned without a prefix (e.g. `"Invalid JSON object."`). See `api.exceptions.api_exception_handler`.
 
-**Unknown routes under `/api/`:** `404`, `{ "detail": "Not found.", "code": "not_found" }` (Django `handler404`).
+**Unhandled exceptions:** `500`, `{ "detail": "An unexpected error occurred.", "code": "server_error" }`. The exception is logged with its traceback on the server.
+
+**Not found:** `404`, `{ "detail": "Not found.", "code": "not_found" }` — for unknown routes (Django `handler404`) and for API views that raise `Http404`.
 
 Successful JSON responses use `Content-Type: application/json` unless stated otherwise.
 
@@ -123,7 +128,7 @@ Obtain JWT access and refresh tokens.
 
 | Status | Body |
 | --- | --- |
-| `401` | `{ "detail": "<credentials message>", "code": "authentication_failed" }` — invalid username/password or inactive user (Django auth) |
+| `401` | `{ "detail": "No active account found with the given credentials", "code": "no_active_account" }` — invalid username/password or inactive user |
 
 ---
 
@@ -155,7 +160,9 @@ Issue a new access token from a valid refresh token.
 
 | Status | Body |
 | --- | --- |
-| `401` | Structured error; invalid/expired refresh token uses `code` `token_not_valid` (Simple JWT) |
+| `401` | `code` `token_not_valid` — malformed, invalid or expired refresh token (e.g. `{ "detail": "Token is invalid", "code": "token_not_valid" }`) |
+| `401` | `{ "detail": "The user's password has been changed.", "code": "password_changed" }` — refresh token issued before the last password change |
+| `401` | `code` `no_active_account` — the token's user no longer exists or is inactive |
 
 ---
 
@@ -186,7 +193,10 @@ Confirms the request carries a valid access JWT and returns basic identity.
 | Status | Body |
 | --- | --- |
 | `401` | `{ "detail": "<message>", "code": "not_authenticated" }` — missing `Authorization` header |
-| `401` | Structured error with `code` `token_not_valid` or `authentication_failed` — malformed, invalid, or expired access token |
+| `401` | `{ "detail": "Given token not valid for any token type", "code": "token_not_valid" }` — malformed, invalid, or expired access token |
+| `401` | `{ "detail": "User is inactive", "code": "user_inactive" }` — account disabled |
+| `401` | `{ "detail": "The user's password has been changed.", "code": "password_changed" }` — token issued before the last password change |
+| `401` | `code` `user_not_found` — the token's user no longer exists |
 
 ---
 
@@ -197,7 +207,7 @@ Return the authenticated user's profile.
 | | |
 | --- | --- |
 | **Auth** | Required — Bearer access token |
-| **Extra** | User must be active (`is_active`); inactive users are rejected before loading profile |
+| **Extra** | User must be active (`is_active`); inactive users get `401` `user_inactive` from authentication |
 
 **Path / query parameters:** none.
 
@@ -229,14 +239,14 @@ Empty string fields are returned as `""` when unset. `avatar_url`, when set, poi
 | --- | --- |
 | `401` | `{ "detail": "<message>", "code": "not_authenticated" }` |
 | `401` | Invalid/expired token (see auth status) |
-| `403` | `{ "detail": "Inactive account.", "code": "permission_denied" }` |
+| `401` | `{ "detail": "User is inactive", "code": "user_inactive" }` — account disabled |
 | `500` | `{ "detail": "Profile retrieval failed.", "code": "server_error" }` |
 
 ---
 
 ### `PATCH /api/me/profile/`
 
-Partially update the authenticated user's profile. Updating `role` does not change `can_manage_users`.
+Partially update the authenticated user's profile. Updating `role` does not change `can_manage_users`. Only the submitted columns are written (`first_name`/`last_name`/`email` on the user; `phone`/`role`/`bio` plus `updated_at` on the profile), so account status, password, permissions and activity timestamps are never overwritten.
 
 | | |
 | --- | --- |
@@ -250,7 +260,7 @@ Partially update the authenticated user's profile. Updating `role` does not chan
 | --- | --- | --- |
 | `first_name` | string | max length 150, may be blank |
 | `last_name` | string | max length 150, may be blank |
-| `email` | string | valid email, max length 254, cannot be blank if present |
+| `email` | string | valid email, max length 254, cannot be blank if present; must be unique among users (case-insensitive) |
 | `phone` | string | max length 50, may be blank |
 | `role` | string | max length 100, may be blank |
 | `bio` | string | may be blank |
@@ -265,8 +275,8 @@ If the body is valid but contains no recognized fields (e.g. `{}`), the server r
 | --- | --- |
 | `400` | `code` `invalid` — invalid JSON object, unknown fields, invalid/blank `email`, or other serializer errors |
 | `401` | Not authenticated / bad token |
-| `403` | `{ "detail": "Inactive account.", "code": "permission_denied" }` |
-| `409` | `{ "detail": "A user with that email already exists.", "code": "conflict" }` — email taken by another user |
+| `401` | `{ "detail": "User is inactive", "code": "user_inactive" }` — account disabled |
+| `409` | `{ "detail": "A user with that email already exists.", "code": "conflict" }` — email taken by another user (case-insensitive; also enforced by a unique database index) |
 | `500` | `{ "detail": "Profile save failed.", "code": "server_error" }` |
 | `500` | `{ "detail": "Profile retrieval failed.", "code": "server_error" }` — failure after save or on empty patch read |
 
@@ -294,9 +304,13 @@ Change the authenticated user's password and record `password_changed_at` on the
 
 ```json
 {
-  "detail": "Password changed."
+  "detail": "Password changed.",
+  "access": "string — new JWT access token",
+  "refresh": "string — new JWT refresh token"
 }
 ```
+
+All tokens issued before the change (including the one used for this request) are revoked and return `401` `password_changed`. Replace the stored tokens with `access`/`refresh` from this response.
 
 **Errors:**
 
@@ -304,7 +318,7 @@ Change the authenticated user's password and record `password_changed_at` on the
 | --- | --- |
 | `400` | `code` `invalid` — wrong `current_password`, blank `new_password`, or `confirm_password` mismatch (flattened `detail` mentions the field) |
 | `401` | Not authenticated / bad token |
-| `403` | `{ "detail": "Inactive account.", "code": "permission_denied" }` |
+| `401` | `{ "detail": "User is inactive", "code": "user_inactive" }` — account disabled |
 | `500` | `{ "detail": "Password save failed.", "code": "server_error" }` |
 
 ---
@@ -334,7 +348,7 @@ Return when the user last changed their password (profile metadata).
 | Status | Body |
 | --- | --- |
 | `401` | Not authenticated / bad token |
-| `403` | `{ "detail": "Inactive account.", "code": "permission_denied" }` |
+| `401` | `{ "detail": "User is inactive", "code": "user_inactive" }` — account disabled |
 | `500` | `{ "detail": "Password metadata retrieval failed.", "code": "server_error" }` |
 
 ---
@@ -357,16 +371,16 @@ Stream the avatar image for a user. URL is user-scoped; only the owner may read 
 
 **Request body:** none.
 
-**Success:** `200` — binary image body; `Content-Type` is `image/*` (from `FileResponse`).
+**Success:** `200` — binary image body; `Content-Type` is the file's real type guessed from its name (e.g. `image/png`, `image/jpeg`; `application/octet-stream` if unknown). `Cache-Control: private, no-cache`.
 
 **Errors:**
 
 | Status | Body |
 | --- | --- |
 | `401` | Not authenticated / bad token |
-| `403` | `{ "detail": "You do not have permission to perform this action.", "code": "permission_denied" }` — inactive user or failed permission check |
+| `401` | `{ "detail": "User is inactive", "code": "user_inactive" }` — account disabled |
 | `403` | `{ "detail": "You may only access your own avatar.", "code": "permission_denied" }` — authenticated active user requesting another user's `user_id` |
-| `404` | `{ "detail": "Not found.", "code": "not_found" }` — no profile, or profile has no avatar file |
+| `404` | `{ "detail": "Not found.", "code": "not_found" }` — no profile, no avatar set, or the avatar file is missing from storage |
 
 ---
 
@@ -383,10 +397,10 @@ Paginated, filterable list of users for administration. Requires the `can_manage
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `search` | string | no | Case-insensitive substring match on `first_name`, `last_name`, or `email` |
+| `search` | string | no | Split on whitespace; every term must match (case-insensitive substring) `first_name`, `last_name`, or `email`. E.g. `Jane Doe` matches first name Jane and last name Doe |
 | `role` | string | no | Exact match on `profile.role` |
 | `status` | string | no | `active` (`is_active=true`) or `inactive` (`is_active=false`) |
-| `page` | string | no | Positive integer, default `1`; page size is fixed at 20 |
+| `page` | string | no | Positive integer in ASCII digits without leading zeros, default `1`; page size is fixed at 6 |
 
 **Request body:** none.
 
@@ -407,7 +421,7 @@ Paginated, filterable list of users for administration. Requires the `can_manage
   ],
   "total": "integer — count after filters",
   "page": "integer — current page",
-  "page_size": 20,
+  "page_size": 6,
   "filter_options": {
     "roles": ["string — distinct non-empty profile roles, sorted"],
     "statuses": ["active", "inactive"]
@@ -419,17 +433,19 @@ Paginated, filterable list of users for administration. Requires the `can_manage
 
 | Status | Body |
 | --- | --- |
-| `400` | `code` `invalid` — `detail` is one of: `Invalid status filter.`, `Invalid page.`, `Page out of range.` |
+| `400` | `code` `invalid` — `detail` is one of: `Invalid status filter.`, `Invalid page: must be a positive whole number (1, 2, 3, ...).`, `Page out of range.` |
 | `401` | Not authenticated / bad token |
 | `403` | `{ "detail": "You do not have permission to manage users.", "code": "permission_denied" }` — missing `can_manage_users` |
-| `403` | `{ "detail": "Inactive account.", "code": "permission_denied" }` — manager account inactive |
+| `401` | `{ "detail": "User is inactive", "code": "user_inactive" }` — manager account disabled |
 | `500` | `{ "detail": "User list retrieval failed.", "code": "server_error" }` |
 
 ---
 
 ### `POST /api/manage-users/invitations/`
 
-Submit an invitation for a new team member email. Persists a `UserInvitation` and triggers the configured delivery backend (`LoggingInvitationDelivery` by default).
+Submit an invitation for a new team member email. Persists a `UserInvitation` (status `submitted`) and sends an invitation email through Django's email backend (`users.delivery.EmailInvitationDelivery`; configure `EMAIL_*` and `DEFAULT_FROM_EMAIL`, console backend by default). The invitee's address is not written to the logs.
+
+Accepting an invitation (sign-up from the email) is **out of scope**: the API has no accept endpoint, and an administrator creates the invitee's account separately.
 
 | | |
 | --- | --- |
@@ -462,7 +478,8 @@ Submit an invitation for a new team member email. Persists a `UserInvitation` an
 | `401` | Not authenticated / bad token |
 | `403` | Permission denied (same as user list) |
 | `409` | `{ "detail": "A user with that email already exists.", "code": "conflict" }` — case-insensitive match on existing `User.email` |
-| `500` | `{ "detail": "Invitation submission failed.", "code": "server_error" }` — delivery or unexpected failure; invitation row is rolled back |
+| `409` | `{ "detail": "An invitation for that email is already pending.", "code": "conflict" }` — a `submitted` invitation already exists for that email (case-insensitive; enforced by a unique database constraint) |
+| `500` | `{ "detail": "Invitation submission failed.", "code": "server_error" }` — email could not be sent or unexpected failure; invitation row is rolled back |
 
 ---
 

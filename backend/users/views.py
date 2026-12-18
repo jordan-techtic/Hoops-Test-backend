@@ -1,7 +1,7 @@
 import logging
 
 from django.contrib.auth.models import User
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from rest_framework import status
 from rest_framework.exceptions import APIException, NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -56,6 +56,12 @@ class InvitationSubmissionError(APIException):
 class InvitationEmailConflict(APIException):
     status_code = status.HTTP_409_CONFLICT
     default_detail = "A user with that email already exists."
+    default_code = "conflict"
+
+
+class InvitationPendingConflict(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = "An invitation for that email is already pending."
     default_code = "conflict"
 
 
@@ -124,6 +130,11 @@ class InvitationCreateView(ManageUsersPermissionMixin, APIView):
         email = serializer.validated_data["email"]
         if User.objects.filter(email__iexact=email).exists():
             raise InvitationEmailConflict()
+        if UserInvitation.objects.filter(
+            email__iexact=email,
+            status=UserInvitation.STATUS_SUBMITTED,
+        ).exists():
+            raise InvitationPendingConflict()
 
         try:
             with transaction.atomic():
@@ -134,11 +145,14 @@ class InvitationCreateView(ManageUsersPermissionMixin, APIView):
                     invited_by=request.user,
                 )
                 submit_invitation_delivery(invitation)
+        except IntegrityError:
+            # A concurrent request created a pending invitation for the same email.
+            raise InvitationPendingConflict() from None
         except InvitationDeliveryError:
-            logger.exception("Invitation delivery failed for %s", email)
+            logger.exception("Invitation delivery failed (invited by user %s)", request.user.pk)
             raise InvitationSubmissionError() from None
         except Exception:
-            logger.exception("Invitation submission failed for %s", email)
+            logger.exception("Invitation submission failed (invited by user %s)", request.user.pk)
             raise InvitationSubmissionError() from None
 
         return Response(

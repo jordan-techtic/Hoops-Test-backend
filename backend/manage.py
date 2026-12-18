@@ -6,10 +6,17 @@ import sys
 
 def main():
     """Run administrative tasks."""
-    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+    if len(sys.argv) > 1 and sys.argv[1] == "test":
+        # Test runs use the test settings (temporary MEDIA_ROOT, throwaway Postgres
+        # when no DATABASE_* variables are configured).
+        os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.test_settings")
+    else:
+        os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+
     import testing_postgres
 
-    testing_postgres.start_ephemeral_postgres_if_needed()
+    if testing_postgres.ephemeral_opt_in():
+        testing_postgres.start_ephemeral_postgres_if_needed()
     try:
         from django.core.management import execute_from_command_line
     except ImportError as exc:

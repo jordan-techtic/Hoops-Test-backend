@@ -1,8 +1,14 @@
+import importlib
+import smtplib
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from io import StringIO
 from unittest.mock import patch
 
+from django.apps import apps
 from django.contrib.auth.models import User
-from django.db import connections
+from django.core import mail
+from django.core.management import CommandError, call_command
+from django.db import IntegrityError, connections, transaction
 from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 from rest_framework import status
@@ -95,7 +101,7 @@ class ManageUsersAPITestCase(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         body = response.json()
         self.assertEqual(body["page"], 1)
-        self.assertEqual(body["page_size"], 20)
+        self.assertEqual(body["page_size"], 6)
         self.assertGreaterEqual(body["total"], 3)
         self.assertEqual(body["filter_options"]["statuses"], ["active", "inactive"])
         self.assertIn("Director", body["filter_options"]["roles"])
@@ -107,7 +113,9 @@ class ManageUsersAPITestCase(TestCase):
         self.assertEqual(member_row["status"], "active")
         self.assertIsNotNone(member_row["last_active_at"])
         self.assertEqual(by_email["inactive@example.com"]["status"], "inactive")
-        self.assertIsNone(by_email["manager@example.com"]["last_active_at"])
+        self.assertIsNone(by_email["inactive@example.com"]["last_active_at"])
+        # Signing in and calling the API records the manager's activity.
+        self.assertIsNotNone(by_email["manager@example.com"]["last_active_at"])
 
     def test_list_search_by_name_and_email(self):
         self._authenticate()
@@ -161,7 +169,7 @@ class ManageUsersAPITestCase(TestCase):
 
     def test_list_pagination(self):
         bulk_users = []
-        for index in range(25):
+        for index in range(14):
             user = User.objects.create_user(
                 username=f"bulk{index}",
                 password=self.password,
@@ -179,14 +187,23 @@ class ManageUsersAPITestCase(TestCase):
         self.assertEqual(page_one.status_code, status.HTTP_200_OK)
         body_one = page_one.json()
         self.assertEqual(body_one["page"], 1)
-        self.assertEqual(body_one["total"], 25)
-        self.assertEqual(len(body_one["results"]), 20)
+        self.assertEqual(body_one["total"], 14)
+        self.assertEqual(body_one["page_size"], 6)
+        self.assertEqual(len(body_one["results"]), 6)
 
         page_two = self.client.get(LIST_URL, {"role": "Bulk", "page": "2"})
         self.assertEqual(page_two.status_code, status.HTTP_200_OK)
         body_two = page_two.json()
         self.assertEqual(body_two["page"], 2)
-        self.assertEqual(len(body_two["results"]), 5)
+        self.assertEqual(len(body_two["results"]), 6)
+
+        page_three = self.client.get(LIST_URL, {"role": "Bulk", "page": "3"})
+        self.assertEqual(page_three.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(page_three.json()["results"]), 2)
+        self.assertEqual(
+            self.client.get(LIST_URL, {"role": "Bulk", "page": "4"}).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
 
     def test_list_server_error_has_no_user_payload(self):
         self._authenticate()
@@ -366,6 +383,141 @@ class ManageUsersAPITestCase(TestCase):
         self.member.refresh_from_db()
         self.assertTrue(self.member.is_active)
 
+
+    def test_list_search_full_name_matches_first_and_last_name(self):
+        self._authenticate()
+        for term in ("Taylor Member", "member taylor", "  Taylor   MEMBER "):
+            response = self.client.get(LIST_URL, {"search": term})
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+            emails = {row["email"] for row in response.json()["results"]}
+            self.assertEqual(emails, {"member@example.com"}, term)
+
+        response = self.client.get(LIST_URL, {"search": "Taylor Manager"})
+        self.assertEqual(response.json()["total"], 0)
+
+    def test_list_non_decimal_page_returns_400_not_500(self):
+        self._authenticate()
+        for page in ("\u00b2", "\u0661", "abc", "0", "-1", "1.5", " 1", "01", "+1"):
+            response = self.client.get(LIST_URL, {"page": page})
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, repr(page))
+            body = response.json()
+            self.assertEqual(body["code"], "invalid")
+            self.assertIn("positive whole number", body["detail"])
+
+        response = self.client.get(LIST_URL, {"page": "9" * 5000})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.json()["detail"], "Page out of range.")
+
+    def test_list_and_status_work_for_user_without_profile(self):
+        UserProfile.objects.filter(user=self.member).delete()
+        self._authenticate()
+
+        response = self.client.get(LIST_URL)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        by_email = {row["email"]: row for row in response.json()["results"]}
+        self.assertEqual(by_email["member@example.com"]["role"], "")
+        self.assertIsNone(by_email["member@example.com"]["last_active_at"])
+
+        UserProfile.objects.filter(user=self.member).delete()
+        response = self.client.patch(
+            status_url(self.member.pk),
+            {"status": "inactive"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.member.refresh_from_db()
+        self.assertFalse(self.member.is_active)
+        self.assertTrue(UserProfile.objects.filter(user=self.member).exists())
+
+    def test_data_migration_creates_missing_profiles(self):
+        UserProfile.objects.filter(user__in=[self.member, self.inactive]).delete()
+        migration = importlib.import_module("profiles.migrations.0003_create_missing_profiles")
+
+        migration.create_missing_profiles(apps, None)
+
+        self.assertTrue(UserProfile.objects.filter(user=self.member).exists())
+        self.assertTrue(UserProfile.objects.filter(user=self.inactive).exists())
+        self.assertEqual(UserProfile.objects.count(), User.objects.count())
+
+    def test_invitation_sends_email_without_logging_address(self):
+        self._authenticate()
+        with self.assertLogs("users", level="INFO") as logs:
+            response = self.client.post(
+                INVITE_URL,
+                {"email": "new.person@example.com"},
+                format="json",
+            )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(len(mail.outbox), 1)
+        message = mail.outbox[0]
+        self.assertEqual(message.to, ["new.person@example.com"])
+        self.assertIn("Morgan Manager", message.body)
+        for line in logs.output:
+            self.assertNotIn("new.person@example.com", line)
+
+    def test_invitation_email_failure_returns_500_and_rolls_back(self):
+        self._authenticate()
+        with patch(
+            "users.delivery.send_mail",
+            side_effect=smtplib.SMTPException("smtp down"),
+        ):
+            response = self.client.post(
+                INVITE_URL,
+                {"email": "smtp.fail@example.com"},
+                format="json",
+            )
+        self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertEqual(response.json()["code"], "server_error")
+        self.assertFalse(UserInvitation.objects.filter(email="smtp.fail@example.com").exists())
+
+    def test_invitation_rejects_second_pending_invitation(self):
+        self._authenticate()
+        first = self.client.post(INVITE_URL, {"email": "dup@example.com"}, format="json")
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+
+        second = self.client.post(INVITE_URL, {"email": "DUP@example.com"}, format="json")
+        self.assertEqual(second.status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(
+            second.json(),
+            {"detail": "An invitation for that email is already pending.", "code": "conflict"},
+        )
+        self.assertEqual(UserInvitation.objects.count(), 1)
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_pending_invitation_unique_constraint(self):
+        UserInvitation.objects.create(email="race@example.com", invited_by=self.manager)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            UserInvitation.objects.create(email="Race@Example.com", invited_by=self.manager)
+
+    def test_invitation_concurrent_duplicate_returns_409(self):
+        self._authenticate()
+        UserInvitation.objects.create(email="race@example.com", invited_by=self.manager)
+        with patch("users.views.UserInvitation.objects.filter") as mocked_filter:
+            mocked_filter.return_value.exists.return_value = False
+            response = self.client.post(INVITE_URL, {"email": "race@example.com"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(UserInvitation.objects.count(), 1)
+
+
+class GrantUserManagerCommandTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="first", password="pw-123456")
+
+    def test_grants_permission(self):
+        out = StringIO()
+        call_command("grant_user_manager", "first", stdout=out)
+        self.user.profile.refresh_from_db()
+        self.assertTrue(self.user.profile.can_manage_users)
+        self.assertIn("can now manage users", out.getvalue())
+
+    def test_creates_missing_profile(self):
+        UserProfile.objects.filter(user=self.user).delete()
+        call_command("grant_user_manager", "first", stdout=StringIO())
+        self.assertTrue(UserProfile.objects.get(user=self.user).can_manage_users)
+
+    def test_unknown_user_fails(self):
+        with self.assertRaises(CommandError):
+            call_command("grant_user_manager", "nobody", stdout=StringIO())
 
 class ConcurrentStatusSafeguardTests(TransactionTestCase):
     reset_sequences = True

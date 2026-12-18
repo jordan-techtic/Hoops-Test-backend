@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.db.models.functions import Lower
 
 
 class UserInvitation(models.Model):
@@ -35,6 +36,14 @@ class UserInvitation(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            # At most one pending (submitted) invitation per email address, case-insensitively.
+            models.UniqueConstraint(
+                Lower("email"),
+                condition=models.Q(status="submitted"),
+                name="users_unique_pending_invitation_email",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"Invitation({self.email})"

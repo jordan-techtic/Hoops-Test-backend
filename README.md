@@ -7,27 +7,56 @@ Django REST API backend for the Hoops project. The React (Vite) frontend lives i
 - Python 3.12+
 - PostgreSQL 16+ (local install or Docker)
 
-## Quick start
+## Run locally
 
 From the repository root:
 
 ```bash
-# Start PostgreSQL (Docker)
+# 1. Start PostgreSQL (Docker)
 docker compose up -d db
 
-# Backend setup
+# 2. Install the backend
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-cp env.example .env
-# Edit .env if your database host, port, or credentials differ
 
+# 3. Configure the environment
+cp env.example .env
+# Edit .env: database credentials, SECRET_KEY, FRONTEND_ORIGIN, email settings
+
+# 4. Create the schema
 python manage.py migrate
+
+# 5. Create the first account and let it manage users
+python manage.py createsuperuser
+python manage.py grant_user_manager <username>
+
+# 6. Start the development server
 python manage.py runserver
 ```
 
-The API listens at `http://127.0.0.1:8000/`.
+The API listens at `http://127.0.0.1:8000/`. Sign in with `POST /api/auth/token/` using the username and password from `createsuperuser`.
+
+### The first user manager
+
+Access to `/api/manage-users/*` requires `can_manage_users` on the user's profile; the profile `role` field does **not** grant it. Grant it from the command line:
+
+```bash
+python manage.py grant_user_manager <username>
+```
+
+The command creates the user's profile if it is missing and is safe to run more than once. That manager can then enable or disable other accounts through the API.
+
+### Without a local PostgreSQL
+
+For a quick throwaway run you can let the backend start a temporary PostgreSQL server (requires the PostgreSQL server binaries, e.g. `initdb`, on `PATH`). This is opt-in and only happens when no `DATABASE_*` variables are set in the environment or `backend/.env`; data is lost when the process exits.
+
+```bash
+USE_EPHEMERAL_POSTGRES=1 DEBUG=True python manage.py migrate
+```
+
+It never overrides real `DATABASE_*` settings and never changes `DEBUG` or `SECRET_KEY`.
 
 ## Environment variables
 
@@ -35,20 +64,27 @@ Copy `backend/env.example` to `backend/.env` and adjust as needed.
 
 | Variable | Description |
 | --- | --- |
-| `SECRET_KEY` | Django secret key |
-| `DEBUG` | Enable debug mode (`True`/`False`) |
+| `SECRET_KEY` | Django secret key. **Required when `DEBUG=False`** — startup fails without it. An insecure development key is used only when `DEBUG=True`. |
+| `DEBUG` | Enable debug mode (`True`/`False`, default `False`) |
 | `ALLOWED_HOSTS` | Comma-separated hostnames |
 | `DATABASE_HOST` | PostgreSQL host |
 | `DATABASE_PORT` | PostgreSQL port |
 | `DATABASE_NAME` | Database name |
 | `DATABASE_USER` | Database user |
 | `DATABASE_PASSWORD` | Database password |
-| `FRONTEND_ORIGIN` | Vite React app origin for CORS (e.g. `http://localhost:5173`) |
+| `FRONTEND_ORIGIN` | Vite React app origin for CORS (e.g. `http://localhost:5173`); also used in invitation emails |
+| `EMAIL_BACKEND` | Django email backend. Default `django.core.mail.backends.console.EmailBackend` (prints emails to the server log). Use `django.core.mail.backends.smtp.EmailBackend` for real delivery. |
+| `EMAIL_HOST` / `EMAIL_PORT` | SMTP server (default `localhost` / `25`) |
+| `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` | SMTP credentials |
+| `EMAIL_USE_TLS` | Use STARTTLS (`True`/`False`, default `False`) |
+| `DEFAULT_FROM_EMAIL` | Sender address for invitation emails |
+| `INVITATION_DELIVERY_BACKEND` | Optional. Dotted path of the invitation delivery class (default `users.delivery.EmailInvitationDelivery`) |
 | `LOG_LEVEL` | Logging level (`INFO`, `DEBUG`, etc.) |
+| `USE_EPHEMERAL_POSTGRES` | Optional. `1` to start a throwaway PostgreSQL for `manage.py` commands (see above) |
 
-## API skeleton
+## API endpoints
 
-See [`docs/api-contract.md`](docs/api-contract.md) for request and response shapes.
+All paths are under `/api/`. Request and response shapes: [`docs/api-contract.md`](docs/api-contract.md).
 
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |
@@ -56,28 +92,35 @@ See [`docs/api-contract.md`](docs/api-contract.md) for request and response shap
 | `POST` | `/api/auth/token/` | Public | Obtain JWT access/refresh pair |
 | `POST` | `/api/auth/token/refresh/` | Public | Refresh access token |
 | `GET` | `/api/auth/status/` | Bearer JWT | Verify authentication |
+| `GET` | `/api/me/profile/` | Bearer JWT | Own profile |
+| `PATCH` | `/api/me/profile/` | Bearer JWT | Update own profile |
+| `POST` | `/api/me/password/` | Bearer JWT | Change own password (returns a new token pair; old tokens stop working) |
+| `GET` | `/api/me/password/last-updated/` | Bearer JWT | When the password was last changed |
+| `GET` | `/api/media/private/avatars/<user_id>/` | Bearer JWT (owner only) | Own avatar image |
+| `GET` | `/api/manage-users/users/` | Bearer JWT + `can_manage_users` | Paginated user list (6 per page), search and filters |
+| `POST` | `/api/manage-users/invitations/` | Bearer JWT + `can_manage_users` | Invite a team member by email |
+| `PATCH` | `/api/manage-users/users/<user_id>/status/` | Bearer JWT + `can_manage_users` | Enable/disable an account |
 
 Error responses use JSON: `{"detail": "<message>", "code": "<code>"}`.
 
-## Development commands
+**Invitations:** creating an invitation stores it and sends an invitation email through Django's email backend. Accepting an invitation (sign-up from the email) is **out of scope** for this backend: an administrator creates the account (e.g. Django admin or `createsuperuser`) after inviting.
+
+## Tests and lint
 
 Run from the `backend/` directory with the virtual environment activated:
 
 ```bash
-# Apply migrations
-python manage.py migrate
-
-# Development server
-python manage.py runserver
-
-# Lint
+pytest            # or: python manage.py test
 ruff check .
-
-# Tests
-pytest
+python manage.py makemigrations --check --dry-run
 ```
 
-Tests use pytest and pytest-django. With `backend/.env` configured and PostgreSQL running (e.g. via Docker Compose), the suite uses that database. Without a `.env` file, tests automatically start an ephemeral PostgreSQL instance for the session.
+Tests use `config.test_settings`:
+
+- If any `DATABASE_*` variable is set (environment or `backend/.env`), the suite uses that PostgreSQL server (Django creates a separate `test_…` database).
+- Otherwise a throwaway PostgreSQL server is started for the test session (requires PostgreSQL server binaries on `PATH`).
+- Uploaded files go to a temporary `MEDIA_ROOT` that is deleted afterwards; tests never write into the repository.
+- Emails are captured in memory (`django.core.mail.outbox`).
 
 ## Production
 
@@ -85,4 +128,4 @@ Tests use pytest and pytest-django. With `backend/.env` configured and PostgreSQ
 gunicorn config.wsgi:application --bind 0.0.0.0:8000
 ```
 
-Install `gunicorn` in your deployment environment separately.
+Install `gunicorn` in your deployment environment separately. Set `DEBUG=False`, a strong `SECRET_KEY`, `ALLOWED_HOSTS`, and SMTP email settings. Uploaded avatars are stored under `backend/media/` (ignored by git); use persistent storage in deployments.

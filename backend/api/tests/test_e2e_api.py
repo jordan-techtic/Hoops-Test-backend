@@ -88,7 +88,7 @@ def test_full_api_end_to_end(client: APIClient, manager: User, member: User):
         format="json",
     )
     assert bad_login.status_code == status.HTTP_401_UNAUTHORIZED
-    assert bad_login.json()["code"] == "authentication_failed"
+    assert bad_login.json()["code"] == "no_active_account"
 
     tokens = _obtain_tokens(client, "e2e_manager")
     access, refresh = tokens["access"], tokens["refresh"]
@@ -184,7 +184,16 @@ def test_full_api_end_to_end(client: APIClient, manager: User, member: User):
         format="json",
     )
     assert changed_pw.status_code == status.HTTP_200_OK
-    assert changed_pw.json() == {"detail": "Password changed."}
+    changed_body = changed_pw.json()
+    assert changed_body["detail"] == "Password changed."
+    assert changed_body["access"] and changed_body["refresh"]
+
+    # The old access token is revoked by the password change; the returned one works.
+    revoked = client.get("/api/me/password/last-updated/")
+    assert revoked.status_code == status.HTTP_401_UNAUTHORIZED
+    assert revoked.json()["code"] == "password_changed"
+    _auth(client, changed_body["access"])
+    assert client.get("/api/me/profile/").status_code == status.HTTP_200_OK
 
     tokens = _obtain_tokens(client, "e2e_manager", password=new_password)
     _auth(client, tokens["access"])
