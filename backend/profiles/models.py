@@ -48,6 +48,7 @@ class UserProfile(models.Model):
     bio = models.TextField(blank=True, default="")
     avatar = models.ImageField(upload_to=avatar_upload_path, blank=True, default="")
     can_manage_users = models.BooleanField(default=False)
+    last_active_at = models.DateTimeField(null=True, blank=True)
     password_changed_at = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(null=True, blank=True)
 

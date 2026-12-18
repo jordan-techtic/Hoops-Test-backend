@@ -11,6 +11,7 @@ urlpatterns = [
     path("auth/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     path("auth/status/", AuthStatusView.as_view(), name="auth_status"),
     path("me/", include("profiles.urls")),
+    path("manage-users/", include("users.urls")),
     path(
         "media/private/avatars/<int:user_id>/",
         PrivateAvatarView.as_view(),

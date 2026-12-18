@@ -33,6 +33,7 @@ INSTALLED_APPS = [
     "rest_framework_simplejwt",
     "api",
     "profiles",
+    "users",
 ]
 
 MIDDLEWARE = [
@@ -141,5 +142,10 @@ LOGGING = {
         "django": {"handlers": ["console"], "level": LOG_LEVEL, "propagate": False},
         "api": {"handlers": ["console"], "level": LOG_LEVEL, "propagate": False},
         "profiles": {"handlers": ["console"], "level": LOG_LEVEL, "propagate": False},
+        "users": {"handlers": ["console"], "level": LOG_LEVEL, "propagate": False},
     },
+}
+
+INVITATION_DELIVERY = {
+    "BACKEND": "users.delivery.LoggingInvitationDelivery",
 }
