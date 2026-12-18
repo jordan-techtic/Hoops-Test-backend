@@ -1,72 +1,26 @@
 import logging
-import os
-from pathlib import Path
 
 import pytest
 
-BASE_DIR = Path(__file__).resolve().parent
-_ephemeral_postgresql = None
-
-
-def _start_ephemeral_postgres_if_needed() -> None:
-    global _ephemeral_postgresql
-    env_file = BASE_DIR / ".env"
-    if env_file.is_file():
-        return
-
-    import testing.postgresql
-
-    _ephemeral_postgresql = testing.postgresql.Postgresql()
-    dsn = _ephemeral_postgresql.dsn()
-    os.environ.setdefault(
-        "SECRET_KEY",
-        "pytest-ephemeral-postgres-secret-key-not-for-production-use",
-    )
-    os.environ.setdefault("DEBUG", "True")
-    os.environ["DATABASE_HOST"] = dsn["host"]
-    os.environ["DATABASE_PORT"] = str(dsn["port"])
-    os.environ["DATABASE_NAME"] = dsn["database"]
-    os.environ["DATABASE_USER"] = dsn["user"]
-    os.environ["DATABASE_PASSWORD"] = ""
-
+import testing_postgres
 
 logger = logging.getLogger("api.tests")
 
-_start_ephemeral_postgres_if_needed()
+testing_postgres.start_ephemeral_postgres_if_needed()
 
 
 def pytest_load_initial_conftests(early_config, parser, args):
-    _start_ephemeral_postgres_if_needed()
+    testing_postgres.start_ephemeral_postgres_if_needed()
 
 
 @pytest.fixture(scope="session", autouse=True)
 def django_db_modify_db_settings():
-    env_file = BASE_DIR / ".env"
-    if env_file.is_file():
-        return
-    _start_ephemeral_postgres_if_needed()
-    if _ephemeral_postgresql is None:
-        return
-
-    from django.conf import settings
-
-    dsn = _ephemeral_postgresql.dsn()
-    settings.DATABASES["default"].update(
-        {
-            "HOST": dsn["host"],
-            "PORT": dsn["port"],
-            "NAME": dsn["database"],
-            "USER": dsn["user"],
-            "PASSWORD": "",
-        }
-    )
+    testing_postgres.start_ephemeral_postgres_if_needed()
+    testing_postgres.configure_django_database_from_ephemeral()
 
 
 def pytest_unconfigure(config):
-    global _ephemeral_postgresql
-    if _ephemeral_postgresql is not None:
-        _ephemeral_postgresql.stop()
-        _ephemeral_postgresql = None
+    testing_postgres.stop_ephemeral_postgres()
 
 
 @pytest.hookimpl(hookwrapper=True)

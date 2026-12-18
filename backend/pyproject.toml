@@ -1,11 +1,11 @@
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["api", "config"]
+src = [".", "api", "config", "profiles"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
-per-file-ignores = {"api/migrations/*.py" = ["E501"]}
+per-file-ignores = {"api/migrations/*.py" = ["E501"], "profiles/migrations/*.py" = ["E501"]}
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings"
