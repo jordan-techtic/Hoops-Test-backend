@@ -1,0 +1,19 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: hoops
+      POSTGRES_PASSWORD: hoops
+      POSTGRES_DB: hoops_backend
+    ports:
+      - "5432:5432"
+    volumes:
+      - hoops_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hoops -d hoops_backend"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  hoops_pg_data:
