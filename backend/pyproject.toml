@@ -1,0 +1,17 @@
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["api", "config"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+per-file-ignores = {"api/migrations/*.py" = ["E501"]}
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings"
+python_files = ["test_*.py"]
+pythonpath = ["."]
+addopts = "-ra --tb=short"
+log_cli = true
+log_cli_level = "ERROR"
+log_cli_format = "%(asctime)s %(levelname)s [%(name)s] %(message)s"
