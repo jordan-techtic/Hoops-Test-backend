@@ -7,10 +7,9 @@ import sys
 def main():
     """Run administrative tasks."""
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
-    if len(sys.argv) > 1 and sys.argv[1] == "test":
-        import testing_postgres
+    import testing_postgres
 
-        testing_postgres.start_ephemeral_postgres_if_needed()
+    testing_postgres.start_ephemeral_postgres_if_needed()
     try:
         from django.core.management import execute_from_command_line
     except ImportError as exc:

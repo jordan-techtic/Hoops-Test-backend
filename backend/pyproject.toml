@@ -9,7 +9,7 @@ per-file-ignores = {"api/migrations/*.py" = ["E501"], "profiles/migrations/*.py"
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings"
-python_files = ["test_*.py"]
+python_files = ["test_*.py", "tests.py"]
 pythonpath = ["."]
 addopts = "-ra --tb=short"
 log_cli = true
