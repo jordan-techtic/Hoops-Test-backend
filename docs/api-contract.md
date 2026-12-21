@@ -526,3 +526,111 @@ If the account already has the requested status, the handler still returns `200`
 | `404` | `{ "detail": "User not found.", "code": "not_found" }` |
 | `409` | `code` `conflict` — `detail` is one of: `You cannot disable your own account.`; `Cannot disable the last active account with user-management permission.`; or default `Account status change is not allowed.` |
 | `500` | `{ "detail": "Account status save failed.", "code": "server_error" }` |
+
+---
+
+### `GET /api/calendar/activities/`
+
+List scheduled activities whose inclusive date range overlaps the requested inclusive calendar range. Only activities with `status` `scheduled` are returned. A missing stored end date is treated as the start date for overlap. Results are ordered by `start_date` then `id`, with no pagination. The `count` is the number of activities in `results` after any type filter.
+
+| | |
+| --- | --- |
+| **Auth** | Required — Bearer access token |
+| **Permission** | Active user whose profile `role` is exactly `Marketing Team Member` |
+
+**Query parameters:**
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `start` | string | yes | Range start, ISO date `YYYY-MM-DD` |
+| `end` | string | yes | Range end, ISO date `YYYY-MM-DD`, inclusive; must be on or after `start` |
+| `activity_type` | string | no | When set, only `content` is supported |
+
+The inclusive span from `start` through `end` must not exceed 366 days.
+
+**Request body:** none.
+
+**Success:** `200`
+
+```json
+{
+  "count": "integer — number of items in results",
+  "results": [
+    {
+      "id": "string — activity UUID",
+      "title": "string",
+      "start_date": "string — ISO date YYYY-MM-DD",
+      "end_date": "string | null — ISO date YYYY-MM-DD",
+      "campaign_code": "string",
+      "activity_type": "string — e.g. content, promotion, focus"
+    }
+  ]
+}
+```
+
+**Errors:**
+
+| Status | Body |
+| --- | --- |
+| `400` | `code` `invalid` — missing or malformed `start`/`end`, `start` after `end`, range longer than 366 inclusive days, or unsupported `activity_type` |
+| `401` | Not authenticated / bad token |
+| `401` | `{ "detail": "User is inactive", "code": "user_inactive" }` — account disabled |
+| `403` | `{ "detail": "You do not have permission to access calendar data.", "code": "permission_denied" }` — profile role is not `Marketing Team Member` |
+| `500` | `{ "detail": "Activity list retrieval failed.", "code": "server_error" }` |
+
+---
+
+### `GET /api/calendar/activities/{activity_id}/`
+
+Return overlay fields and metrics stored on one scheduled activity. Each value comes only from that activity's row; missing data is `null`.
+
+| | |
+| --- | --- |
+| **Auth** | Required — Bearer access token |
+| **Permission** | Active user whose profile `role` is exactly `Marketing Team Member` |
+
+**Path parameters:**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `activity_id` | UUID string | Activity primary key |
+
+**Query parameters:** none.
+
+**Request body:** none.
+
+**Success:** `200`
+
+```json
+{
+  "id": "string — activity UUID",
+  "title": "string",
+  "start_date": "string — ISO date YYYY-MM-DD",
+  "end_date": "string | null — ISO date YYYY-MM-DD",
+  "campaign_code": "string",
+  "activity_type": "string",
+  "detail": {
+    "event": "string | null",
+    "event_cover_url": "string | null",
+    "description": "string | null",
+    "ab_testing": "string | null",
+    "disabled": "boolean | null",
+    "active_subscribers": "integer | null",
+    "estimated_recipients": "integer | null",
+    "estimated_revenue": "null or { \"amount\": \"decimal string\", \"currency\": \"ISO-4217 code\" }",
+    "conversion_metric": "null or { \"value\": \"decimal string\", \"unit\": \"percent\" }"
+  }
+}
+```
+
+`estimated_revenue` is `null` when amount or currency is missing. `conversion_metric.value` is a percentage (not a 0–1 fraction).
+
+**Errors:**
+
+| Status | Body |
+| --- | --- |
+| `401` | Not authenticated / bad token |
+| `401` | `{ "detail": "User is inactive", "code": "user_inactive" }` — account disabled |
+| `403` | Permission denied — profile role is not `Marketing Team Member` |
+| `404` | `{ "detail": "Scheduled activity not found.", "code": "not_found" }` — unknown id or activity is not `scheduled` |
+| `500` | `{ "detail": "Activity detail retrieval failed.", "code": "server_error" }` |

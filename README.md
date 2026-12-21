@@ -100,6 +100,10 @@ All paths are under `/api/`. Request and response shapes: [`docs/api-contract.md
 | `GET` | `/api/manage-users/users/` | Bearer JWT + `can_manage_users` | Paginated user list (6 per page), search and filters |
 | `POST` | `/api/manage-users/invitations/` | Bearer JWT + `can_manage_users` | Invite a team member by email |
 | `PATCH` | `/api/manage-users/users/<user_id>/status/` | Bearer JWT + `can_manage_users` | Enable/disable an account |
+| `GET` | `/api/calendar/activities/` | Bearer JWT + Marketing Team Member role | List scheduled activities in an inclusive date range |
+| `GET` | `/api/calendar/activities/<activity_id>/` | Bearer JWT + Marketing Team Member role | Activity overlay details and metrics |
+
+Calendar routes require the authenticated user's profile `role` to be exactly `Marketing Team Member` (the profile `role` field does not grant user management).
 
 Error responses use JSON: `{"detail": "<message>", "code": "<code>"}`.
 

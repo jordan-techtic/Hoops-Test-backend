@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "api",
     "profiles",
     "users",
+    "apps.calendar",
 ]
 
 MIDDLEWARE = [
@@ -154,6 +155,7 @@ LOGGING = {
         "api": {"handlers": ["console"], "level": LOG_LEVEL, "propagate": False},
         "profiles": {"handlers": ["console"], "level": LOG_LEVEL, "propagate": False},
         "users": {"handlers": ["console"], "level": LOG_LEVEL, "propagate": False},
+        "apps.calendar": {"handlers": ["console"], "level": LOG_LEVEL, "propagate": False},
     },
 }
 
