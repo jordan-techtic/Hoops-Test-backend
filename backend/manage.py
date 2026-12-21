@@ -13,10 +13,6 @@ def main():
     else:
         os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 
-    import testing_postgres
-
-    if testing_postgres.ephemeral_opt_in():
-        testing_postgres.start_ephemeral_postgres_if_needed()
     try:
         from django.core.management import execute_from_command_line
     except ImportError as exc:

@@ -114,7 +114,6 @@ class ProfileAPITestCase(TestCase):
                 "last_name": "Kim",
                 "email": "jordan@example.com",
                 "phone": "+1-555-0199",
-                "role": "Coach",
                 "bio": "Updated bio.",
             },
             format="json",
@@ -166,17 +165,22 @@ class ProfileAPITestCase(TestCase):
         profile = UserProfile.objects.get(user=self.user)
         self.assertFalse(profile.can_manage_users)
 
-    def test_patch_profile_role_does_not_grant_user_management(self):
+    def test_patch_profile_rejects_role_self_assignment(self):
         profile = UserProfile.objects.get(user=self.user)
+        profile.role = "Analyst"
         profile.can_manage_users = False
-        profile.save(update_fields=["can_manage_users"])
+        profile.save(update_fields=["role", "can_manage_users"])
         self._authenticate()
 
-        response = self.client.patch("/api/me/profile/", {"role": "Admin"}, format="json")
+        response = self.client.patch(
+            "/api/me/profile/",
+            {"role": "Marketing Team Member"},
+            format="json",
+        )
 
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         profile.refresh_from_db()
-        self.assertEqual(profile.role, "Admin")
+        self.assertEqual(profile.role, "Analyst")
         self.assertFalse(profile.can_manage_users)
 
     def test_patch_profile_email_conflict_returns_409(self):
@@ -274,6 +278,22 @@ class ProfileAPITestCase(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIsNotNone(response.json()["last_changed_at"])
 
+    def test_password_change_rejects_password_failing_validators(self):
+        self._authenticate()
+        response = self.client.post(
+            "/api/me/password/",
+            {
+                "current_password": self.password,
+                "new_password": "a",
+                "confirm_password": "a",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.json()["code"], "invalid")
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(self.password))
+
     def test_password_last_updated_requires_authentication(self):
         response = self.client.get("/api/me/password/last-updated/")
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
@@ -352,7 +372,7 @@ class ProfileAPITestCase(TestCase):
         with patch("profiles.views.get_or_create_profile", side_effect=stale_profile):
             response = self.client.patch(
                 "/api/me/profile/",
-                {"first_name": "Jordan", "role": "Coach"},
+                {"first_name": "Jordan", "phone": "+1-555-0001"},
                 format="json",
             )
 
@@ -362,7 +382,7 @@ class ProfileAPITestCase(TestCase):
         self.assertFalse(user.is_active)
         self.assertEqual(user.password, "concurrent")
         profile = UserProfile.objects.get(user=self.user)
-        self.assertEqual(profile.role, "Coach")
+        self.assertEqual(profile.phone, "+1-555-0001")
         self.assertTrue(profile.can_manage_users)
         self.assertEqual(profile.last_active_at, stamp)
         self.assertEqual(profile.password_changed_at, stamp)

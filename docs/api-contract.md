@@ -246,7 +246,7 @@ Empty string fields are returned as `""` when unset. `avatar_url`, when set, poi
 
 ### `PATCH /api/me/profile/`
 
-Partially update the authenticated user's profile. Updating `role` does not change `can_manage_users`. Only the submitted columns are written (`first_name`/`last_name`/`email` on the user; `phone`/`role`/`bio` plus `updated_at` on the profile), so account status, password, permissions and activity timestamps are never overwritten.
+Partially update the authenticated user's profile. The profile `role` cannot be changed through this endpoint (assign roles from Django admin or management commands). Only the submitted columns are written (`first_name`/`last_name`/`email` on the user; `phone`/`bio` plus `updated_at` on the profile), so account status, password, permissions, role and activity timestamps are never overwritten by self-service updates.
 
 | | |
 | --- | --- |
@@ -262,7 +262,6 @@ Partially update the authenticated user's profile. Updating `role` does not chan
 | `last_name` | string | max length 150, may be blank |
 | `email` | string | valid email, max length 254, cannot be blank if present; must be unique among users (case-insensitive) |
 | `phone` | string | max length 50, may be blank |
-| `role` | string | max length 100, may be blank |
 | `bio` | string | may be blank |
 
 **Success:** `200` — same profile object shape as `GET /api/me/profile/` (including refreshed `updated_at` when fields were saved).

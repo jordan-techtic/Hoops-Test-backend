@@ -1,7 +1,9 @@
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 PROFILE_UPDATE_FIELDS = frozenset(
-    {"first_name", "last_name", "email", "phone", "role", "bio"},
+    {"first_name", "last_name", "email", "phone", "bio"},
 )
 
 
@@ -10,7 +12,6 @@ class ProfileUpdateSerializer(serializers.Serializer):
     last_name = serializers.CharField(required=False, allow_blank=True, max_length=150)
     email = serializers.EmailField(required=False, allow_blank=False, max_length=254)
     phone = serializers.CharField(required=False, allow_blank=True, max_length=50)
-    role = serializers.CharField(required=False, allow_blank=True, max_length=100)
     bio = serializers.CharField(required=False, allow_blank=True)
 
     def to_internal_value(self, data):
@@ -52,5 +53,10 @@ class PasswordChangeSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 {"confirm_password": "New password and confirmation do not match."}
             )
+
+        try:
+            validate_password(new_password, user=user)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({"new_password": list(exc.messages)}) from exc
 
         return attrs

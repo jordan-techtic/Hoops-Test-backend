@@ -27,7 +27,7 @@ from profiles.services import (
 logger = logging.getLogger(__name__)
 
 USER_FIELDS = ("first_name", "last_name", "email")
-PROFILE_FIELDS = ("phone", "role", "bio")
+PROFILE_FIELDS = ("phone", "bio")
 
 
 class ProfileServerError(APIException):

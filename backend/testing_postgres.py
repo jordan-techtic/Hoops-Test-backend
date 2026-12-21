@@ -1,9 +1,7 @@
-"""Throwaway PostgreSQL instance for test runs and explicit local opt-in.
+"""Throwaway PostgreSQL instance for automated test runs only.
 
-The instance is started only:
-
-* by the test settings (``config.test_settings``), used by pytest and ``manage.py test``;
-* by ``manage.py`` when ``USE_EPHEMERAL_POSTGRES=1`` is set.
+The instance is started only by ``config.test_settings`` (pytest and ``manage.py test``).
+It is never started for other management commands, even if ``USE_EPHEMERAL_POSTGRES`` is set.
 
 It is never started when a database is already configured, i.e. when any ``DATABASE_*``
 variable is set in the environment or in ``backend/.env``. It only sets ``DATABASE_*``

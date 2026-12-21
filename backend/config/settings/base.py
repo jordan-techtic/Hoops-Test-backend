@@ -1,3 +1,4 @@
+import os
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -75,6 +76,18 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
+_DEV_DATABASE_PASSWORD = "hoops"
+if "DATABASE_PASSWORD" in os.environ:
+    _database_password = os.environ["DATABASE_PASSWORD"]
+else:
+    if not DEBUG:
+        raise ImproperlyConfigured(
+            "DATABASE_PASSWORD is not set. Set the DATABASE_PASSWORD environment variable "
+            "(or add it to backend/.env). A local development default is only used when "
+            "DEBUG=True."
+        )
+    _database_password = _DEV_DATABASE_PASSWORD
+
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
@@ -82,7 +95,7 @@ DATABASES = {
         "PORT": env("DATABASE_PORT", default="5432"),
         "NAME": env("DATABASE_NAME", default="hoops_backend"),
         "USER": env("DATABASE_USER", default="hoops"),
-        "PASSWORD": env("DATABASE_PASSWORD", default="hoops"),
+        "PASSWORD": _database_password,
     }
 }
 
