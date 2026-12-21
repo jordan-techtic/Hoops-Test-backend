@@ -22,3 +22,12 @@ _alex_*
 # Uploaded files (never commit)
 backend/media/
 media/
+
+# Jordan Fast Path: files runs and tests create
+media/
+uploads/
+coverage/
+htmlcov/
+.coverage
+test-results/
+playwright-report/

@@ -48,15 +48,24 @@ python manage.py grant_user_manager <username>
 
 The command creates the user's profile if it is missing and is safe to run more than once. That manager can then enable or disable other accounts through the API.
 
-### Without a local PostgreSQL
+### Calendar access and data
 
-For a quick throwaway run you can let the backend start a temporary PostgreSQL server (requires the PostgreSQL server binaries, e.g. `initdb`, on `PATH`). This is opt-in and only happens when no `DATABASE_*` variables are set in the environment or `backend/.env`; data is lost when the process exits.
+Calendar APIs require the profile `role` **Marketing Team Member**. Assign it from the command line (users cannot set their own role from `PATCH /api/me/profile/`):
 
 ```bash
-USE_EPHEMERAL_POSTGRES=1 DEBUG=True python manage.py migrate
+python manage.py grant_marketing_team_member <username>
 ```
 
-It never overrides real `DATABASE_*` settings and never changes `DEBUG` or `SECRET_KEY`.
+Populate scheduled activities, observances, and overlays with either:
+
+- **Django admin** (`/admin/`) — register models under *Calendar* after signing in as a staff user (`createsuperuser`).
+- **JSON import** for bulk loads:
+
+```bash
+python manage.py import_calendar_data path/to/calendar.json
+```
+
+The JSON file may contain `activities`, `observances`, and `overlays` arrays. See the command help for field names. Profile `role` (including Marketing Team Member) can also be edited on a user's profile in Django admin.
 
 ## Environment variables
 
@@ -71,7 +80,7 @@ Copy `backend/env.example` to `backend/.env` and adjust as needed.
 | `DATABASE_PORT` | PostgreSQL port |
 | `DATABASE_NAME` | Database name |
 | `DATABASE_USER` | Database user |
-| `DATABASE_PASSWORD` | Database password |
+| `DATABASE_PASSWORD` | Database password. **Required when `DEBUG=False`** — startup fails without it. A local development default (`hoops`) is used only when `DEBUG=True`. |
 | `FRONTEND_ORIGIN` | Vite React app origin for CORS (e.g. `http://localhost:5173`); also used in invitation emails |
 | `EMAIL_BACKEND` | Django email backend. Default `django.core.mail.backends.console.EmailBackend` (prints emails to the server log). Use `django.core.mail.backends.smtp.EmailBackend` for real delivery. |
 | `EMAIL_HOST` / `EMAIL_PORT` | SMTP server (default `localhost` / `25`) |
@@ -80,7 +89,6 @@ Copy `backend/env.example` to `backend/.env` and adjust as needed.
 | `DEFAULT_FROM_EMAIL` | Sender address for invitation emails |
 | `INVITATION_DELIVERY_BACKEND` | Optional. Dotted path of the invitation delivery class (default `users.delivery.EmailInvitationDelivery`) |
 | `LOG_LEVEL` | Logging level (`INFO`, `DEBUG`, etc.) |
-| `USE_EPHEMERAL_POSTGRES` | Optional. `1` to start a throwaway PostgreSQL for `manage.py` commands (see above) |
 
 ## API endpoints
 
@@ -100,6 +108,11 @@ All paths are under `/api/`. Request and response shapes: [`docs/api-contract.md
 | `GET` | `/api/manage-users/users/` | Bearer JWT + `can_manage_users` | Paginated user list (6 per page), search and filters |
 | `POST` | `/api/manage-users/invitations/` | Bearer JWT + `can_manage_users` | Invite a team member by email |
 | `PATCH` | `/api/manage-users/users/<user_id>/status/` | Bearer JWT + `can_manage_users` | Enable/disable an account |
+| `GET` | `/api/calendar/activities/` | Bearer JWT + Marketing Team Member role | List scheduled activities in an inclusive date range |
+| `GET` | `/api/calendar/activities/<activity_id>/` | Bearer JWT + Marketing Team Member role | Activity overlay details and metrics |
+| `GET` | `/api/calendar/annotations/` | Bearer JWT + Marketing Team Member role | Observances and background calendar overlays for a date range |
+
+Calendar routes require the authenticated user's profile `role` to be exactly `Marketing Team Member` (the profile `role` field does not grant user management).
 
 Error responses use JSON: `{"detail": "<message>", "code": "<code>"}`.
 
@@ -118,7 +131,7 @@ python manage.py makemigrations --check --dry-run
 Tests use `config.test_settings`:
 
 - If any `DATABASE_*` variable is set (environment or `backend/.env`), the suite uses that PostgreSQL server (Django creates a separate `test_…` database).
-- Otherwise a throwaway PostgreSQL server is started for the test session (requires PostgreSQL server binaries on `PATH`).
+- Otherwise a throwaway PostgreSQL server is started automatically for the test session only (requires PostgreSQL server binaries on `PATH`). Production and other `manage.py` commands never use this throwaway server.
 - Uploaded files go to a temporary `MEDIA_ROOT` that is deleted afterwards; tests never write into the repository.
 - Emails are captured in memory (`django.core.mail.outbox`).
 

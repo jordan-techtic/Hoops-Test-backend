@@ -29,6 +29,47 @@ def _import_base_settings(**env_overrides: str) -> subprocess.CompletedProcess:
     )
 
 
+def test_missing_database_password_fails_when_debug_is_false():
+    env = {**os.environ, "DEBUG": "False"}
+    env.pop("DATABASE_PASSWORD", None)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import config.settings.base as s; print(s.DATABASES['default']['PASSWORD'])",
+        ],
+        cwd=BACKEND_DIR,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert result.returncode != 0
+    assert "ImproperlyConfigured" in result.stderr
+    assert "DATABASE_PASSWORD is not set" in result.stderr
+
+
+def test_missing_database_password_uses_dev_default_when_debug_is_true():
+    env = {**os.environ, "DEBUG": "True"}
+    env.pop("DATABASE_PASSWORD", None)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import config.settings.base as s; print(s.DATABASES['default']['PASSWORD'])",
+        ],
+        cwd=BACKEND_DIR,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "hoops"
+
+
 def test_missing_secret_key_fails_when_debug_is_false():
     result = _import_base_settings(SECRET_KEY="", DEBUG="False")
 
@@ -81,24 +122,15 @@ def test_ephemeral_postgres_never_overrides_real_database_env(monkeypatch):
     assert os.environ["DEBUG"] == "False"
 
 
-@pytest.mark.parametrize(
-    ("opt_in", "expected_calls"),
-    [(None, 0), ("0", 0), ("1", 1)],
-)
-def test_manage_py_starts_ephemeral_postgres_only_on_opt_in(
-    monkeypatch, opt_in, expected_calls
-):
+def test_manage_py_non_test_commands_never_start_ephemeral_postgres(monkeypatch):
     calls = []
     monkeypatch.setattr(
         testing_postgres, "start_ephemeral_postgres_if_needed", lambda: calls.append(1)
     )
     monkeypatch.setattr(management, "execute_from_command_line", lambda argv: None)
+    monkeypatch.setenv(testing_postgres.OPT_IN_ENV_VAR, "1")
     monkeypatch.setattr(sys, "argv", ["manage.py", "check"])
-    if opt_in is None:
-        monkeypatch.delenv(testing_postgres.OPT_IN_ENV_VAR, raising=False)
-    else:
-        monkeypatch.setenv(testing_postgres.OPT_IN_ENV_VAR, opt_in)
 
     manage.main()
 
-    assert len(calls) == expected_calls
+    assert calls == []

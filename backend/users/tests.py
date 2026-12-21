@@ -117,6 +117,17 @@ class ManageUsersAPITestCase(TestCase):
         # Signing in and calling the API records the manager's activity.
         self.assertIsNotNone(by_email["manager@example.com"]["last_active_at"])
 
+    def test_list_search_with_nul_byte_returns_400(self):
+        self._authenticate()
+        response = self.client.get(LIST_URL, {"search": "a\x00b"})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.json()["code"], "invalid")
+
+    def test_list_role_with_nul_byte_returns_400(self):
+        self._authenticate()
+        response = self.client.get(LIST_URL, {"role": "Analyst\x00"})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
     def test_list_search_by_name_and_email(self):
         self._authenticate()
         response = self.client.get(LIST_URL, {"search": "Taylor"})

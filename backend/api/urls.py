@@ -12,6 +12,7 @@ urlpatterns = [
     path("auth/status/", AuthStatusView.as_view(), name="auth_status"),
     path("me/", include("profiles.urls")),
     path("manage-users/", include("users.urls")),
+    path("calendar/", include("apps.calendar.urls")),
     path(
         "media/private/avatars/<int:user_id>/",
         PrivateAvatarView.as_view(),

@@ -63,6 +63,8 @@ def build_filtered_user_queryset(
     role: str | None,
     status: str | None,
 ) -> QuerySet[User]:
+    _validate_optional_query_text(search, "search")
+    _validate_optional_query_text(role, "role")
     queryset = User.objects.select_related("profile").all()
 
     if search:
@@ -84,6 +86,14 @@ def build_filtered_user_queryset(
         queryset = queryset.filter(is_active=False)
 
     return queryset.order_by("id")
+
+
+def _validate_optional_query_text(value: str | None, label: str) -> str | None:
+    if value is None:
+        return None
+    if "\x00" in value:
+        raise UserListValidationError(f"Invalid {label}.")
+    return value
 
 
 def parse_list_query_params(
