@@ -1,6 +1,13 @@
 import uuid
 
+from django.core.exceptions import ValidationError
+from django.core.validators import RegexValidator
 from django.db import models
+
+HEX_COLOR_VALIDATOR = RegexValidator(
+    regex=r"^#[0-9A-Fa-f]{6}$",
+    message="Color must be a #RRGGBB hex value.",
+)
 
 
 class Activity(models.Model):
@@ -58,3 +65,47 @@ class Activity(models.Model):
 
     def __str__(self) -> str:
         return self.title
+
+
+class Observance(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=255)
+    date = models.DateField()
+
+    class Meta:
+        ordering = ["date", "id"]
+        indexes = [models.Index(fields=["date"])]
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.date})"
+
+
+class CalendarOverlay(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    label = models.CharField(max_length=255)
+    color = models.CharField(max_length=7, validators=[HEX_COLOR_VALIDATOR])
+    start_date = models.DateField()
+    end_date = models.DateField()
+
+    class Meta:
+        ordering = ["start_date", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(end_date__gte=models.F("start_date")),
+                name="calendar_overlay_end_on_or_after_start",
+            ),
+        ]
+        indexes = [models.Index(fields=["start_date", "end_date"])]
+
+    def clean(self) -> None:
+        super().clean()
+        if self.end_date is not None and self.start_date is not None:
+            if self.end_date < self.start_date:
+                raise ValidationError({"end_date": "end_date must not be before start_date."})
+
+    def save(self, *args, **kwargs) -> None:
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self) -> str:
+        return self.label

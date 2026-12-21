@@ -8,10 +8,18 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.calendar.permissions import IsMarketingTeamMember
-from apps.calendar.serializers import serialize_activity_detail, serialize_list_activity
+from apps.calendar.serializers import (
+    serialize_activity_detail,
+    serialize_list_activity,
+    serialize_observance,
+    serialize_overlay,
+)
 from apps.calendar.services import (
     CalendarQueryValidationError,
     get_scheduled_activity,
+    observances_in_range,
+    overlays_overlapping_range,
+    parse_annotation_range_params,
     parse_calendar_list_params,
     scheduled_activities_overlapping,
 )
@@ -72,3 +80,31 @@ class CalendarActivityDetailView(CalendarPermissionMixin, APIView):
             raise NotFound("Scheduled activity not found.")
 
         return Response(serialize_activity_detail(activity))
+
+
+class AnnotationsRetrievalError(APIException):
+    status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+    default_detail = "Calendar annotations retrieval failed."
+    default_code = "server_error"
+
+
+class CalendarAnnotationsView(CalendarPermissionMixin, APIView):
+    def get(self, request: Request) -> Response:
+        try:
+            start_date, end_date = parse_annotation_range_params(request.query_params)
+        except CalendarQueryValidationError as exc:
+            raise ValidationError(exc.detail) from exc
+
+        try:
+            observances = list(observances_in_range(start_date, end_date))
+            overlays = list(overlays_overlapping_range(start_date, end_date))
+        except Exception:
+            logger.exception("Failed to retrieve calendar annotations")
+            raise AnnotationsRetrievalError() from None
+
+        return Response(
+            {
+                "observances": [serialize_observance(item) for item in observances],
+                "overlays": [serialize_overlay(item) for item in overlays],
+            }
+        )

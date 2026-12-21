@@ -634,3 +634,58 @@ Return overlay fields and metrics stored on one scheduled activity. Each value c
 | `403` | Permission denied — profile role is not `Marketing Team Member` |
 | `404` | `{ "detail": "Scheduled activity not found.", "code": "not_found" }` — unknown id or activity is not `scheduled` |
 | `500` | `{ "detail": "Activity detail retrieval failed.", "code": "server_error" }` |
+
+---
+
+### `GET /api/calendar/annotations/`
+
+Return observances and background calendar overlays overlapping the requested inclusive date range. These records are separate from scheduled activities and do not affect the activity list `count`.
+
+| | |
+| --- | --- |
+| **Auth** | Required — Bearer access token |
+| **Permission** | Active user whose profile `role` is exactly `Marketing Team Member` |
+
+**Query parameters:**
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `start_date` | string | yes | Range start, ISO date `YYYY-MM-DD` |
+| `end_date` | string | yes | Range end, ISO date `YYYY-MM-DD`, inclusive; must be on or after `start_date` |
+
+**Request body:** none.
+
+**Success:** `200`
+
+```json
+{
+  "observances": [
+    {
+      "id": "string — observance UUID",
+      "name": "string",
+      "date": "string — ISO date YYYY-MM-DD"
+    }
+  ],
+  "overlays": [
+    {
+      "id": "string — overlay UUID",
+      "label": "string",
+      "color": "string — #RRGGBB hex",
+      "start_date": "string — ISO date YYYY-MM-DD",
+      "end_date": "string — ISO date YYYY-MM-DD"
+    }
+  ]
+}
+```
+
+Observances are included when `date` falls within the inclusive `start_date`–`end_date` range. Overlays are included when their stored range overlaps the request range; returned overlay objects keep their original `start_date`, `end_date`, `label` and `color`.
+
+**Errors:**
+
+| Status | Body |
+| --- | --- |
+| `400` | `code` `invalid` — missing or malformed `start_date`/`end_date`, or `start_date` after `end_date` |
+| `401` | Not authenticated / bad token |
+| `401` | `{ "detail": "User is inactive", "code": "user_inactive" }` — account disabled |
+| `403` | `{ "detail": "You do not have permission to access calendar data.", "code": "permission_denied" }` |
+| `500` | `{ "detail": "Calendar annotations retrieval failed.", "code": "server_error" }` |

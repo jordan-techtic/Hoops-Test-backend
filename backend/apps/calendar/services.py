@@ -6,7 +6,7 @@ from typing import Any
 from django.db.models import F, QuerySet
 from django.db.models.functions import Coalesce
 
-from apps.calendar.models import Activity
+from apps.calendar.models import Activity, CalendarOverlay, Observance
 
 MAX_RANGE_DAYS = 366
 FILTERABLE_ACTIVITY_TYPES = frozenset({Activity.ActivityType.CONTENT})
@@ -71,3 +71,30 @@ def get_scheduled_activity(activity_id) -> Activity | None:
         pk=activity_id,
         status=Activity.Status.SCHEDULED,
     ).first()
+
+
+def parse_annotation_range_params(
+    query_params: dict[str, Any],
+) -> tuple[date, date]:
+    start_date = parse_iso_date(query_params.get("start_date"), "start_date")
+    end_date = parse_iso_date(query_params.get("end_date"), "end_date")
+    if start_date > end_date:
+        raise CalendarQueryValidationError("start_date must not be after end_date.")
+    return start_date, end_date
+
+
+def observances_in_range(start_date: date, end_date: date) -> QuerySet[Observance]:
+    return Observance.objects.filter(
+        date__gte=start_date,
+        date__lte=end_date,
+    ).order_by("date", "id")
+
+
+def overlays_overlapping_range(
+    start_date: date,
+    end_date: date,
+) -> QuerySet[CalendarOverlay]:
+    return CalendarOverlay.objects.filter(
+        start_date__lte=end_date,
+        end_date__gte=start_date,
+    ).order_by("start_date", "id")

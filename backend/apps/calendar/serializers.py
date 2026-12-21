@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from apps.calendar.models import Activity
+from apps.calendar.models import Activity, CalendarOverlay, Observance
 
 
 def _format_decimal(value: Decimal) -> str:
@@ -33,6 +33,24 @@ def serialize_conversion_metric(activity: Activity) -> dict | None:
     if value is None:
         return None
     return {"value": _format_decimal(value), "unit": "percent"}
+
+
+def serialize_observance(observance: Observance) -> dict:
+    return {
+        "id": str(observance.id),
+        "name": observance.name,
+        "date": observance.date.isoformat(),
+    }
+
+
+def serialize_overlay(overlay: CalendarOverlay) -> dict:
+    return {
+        "id": str(overlay.id),
+        "label": overlay.label,
+        "color": overlay.color,
+        "start_date": overlay.start_date.isoformat(),
+        "end_date": overlay.end_date.isoformat(),
+    }
 
 
 def serialize_activity_detail(activity: Activity) -> dict:
