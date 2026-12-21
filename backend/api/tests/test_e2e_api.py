@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
 from io import BytesIO
 
 import pytest
@@ -10,6 +12,9 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from PIL import Image
 from rest_framework import status
 from rest_framework.test import APIClient
+
+from apps.calendar.models import Activity, CalendarOverlay, Observance
+from apps.calendar.permissions import MARKETING_TEAM_MEMBER_ROLE
 
 PASSWORD = "e2e-password-abc123"
 
@@ -58,6 +63,21 @@ def member(db) -> User:
     return user
 
 
+@pytest.fixture
+def marketer(db) -> User:
+    user = User.objects.create_user(
+        username="e2e_marketer",
+        password=PASSWORD,
+        email="e2e.marketer@example.com",
+        first_name="E2E",
+        last_name="Marketer",
+        is_active=True,
+    )
+    user.profile.role = MARKETING_TEAM_MEMBER_ROLE
+    user.profile.save()
+    return user
+
+
 def _obtain_tokens(
     api: APIClient, username: str, *, password: str = PASSWORD
 ) -> dict[str, str]:
@@ -77,7 +97,12 @@ def _auth(api: APIClient, access: str) -> None:
 
 
 @pytest.mark.django_db
-def test_full_api_end_to_end(client: APIClient, manager: User, member: User):
+def test_full_api_end_to_end(
+    client: APIClient,
+    manager: User,
+    member: User,
+    marketer: User,
+):
     health = client.get("/api/health/")
     assert health.status_code == status.HTTP_200_OK
     assert health.json() == {"status": "healthy", "database": "ok"}
@@ -295,6 +320,124 @@ def test_full_api_end_to_end(client: APIClient, manager: User, member: User):
         format="json",
     )
     assert self_disable.status_code == status.HTTP_409_CONFLICT
+
+    activities_url = "/api/calendar/activities/"
+    annotations_url = "/api/calendar/annotations/"
+
+    client.credentials()
+    assert client.get(activities_url, {"start": "2026-09-01", "end": "2026-09-30"}).status_code == (
+        status.HTTP_401_UNAUTHORIZED
+    )
+    assert client.get(
+        annotations_url,
+        {"start_date": "2026-09-01", "end_date": "2026-09-30"},
+    ).status_code == status.HTTP_401_UNAUTHORIZED
+
+    _auth(client, member_tokens["access"])
+    assert client.get(activities_url, {"start": "2026-09-01", "end": "2026-09-30"}).status_code == (
+        status.HTTP_403_FORBIDDEN
+    )
+    assert client.get(
+        annotations_url,
+        {"start_date": "2026-09-01", "end_date": "2026-09-30"},
+    ).status_code == status.HTTP_403_FORBIDDEN
+
+    marketer_tokens = _obtain_tokens(client, "e2e_marketer")
+    _auth(client, marketer_tokens["access"])
+
+    assert client.get(activities_url).status_code == status.HTTP_400_BAD_REQUEST
+    assert client.get(
+        annotations_url,
+        {"start_date": "2026-09-30", "end_date": "2026-09-01"},
+    ).status_code == status.HTTP_400_BAD_REQUEST
+
+    activity = Activity.objects.create(
+        title="E2E campaign",
+        start_date=date(2026, 9, 5),
+        end_date=date(2026, 9, 12),
+        campaign_code="E2E-Sep",
+        activity_type=Activity.ActivityType.CONTENT,
+        status=Activity.Status.SCHEDULED,
+        description="E2E detail text",
+        estimated_revenue_amount=Decimal("1000.00"),
+        estimated_revenue_currency="USD",
+        conversion_value=Decimal("25"),
+    )
+    draft = Activity.objects.create(
+        title="Draft only",
+        start_date=date(2026, 9, 6),
+        end_date=date(2026, 9, 7),
+        campaign_code="DRAFT",
+        activity_type=Activity.ActivityType.PROMOTION,
+        status=Activity.Status.DRAFT,
+    )
+    Observance.objects.create(name="E2E Observance", date=date(2026, 9, 11))
+    CalendarOverlay.objects.create(
+        label="E2E overlay",
+        color="#A1B2C3",
+        start_date=date(2026, 9, 1),
+        end_date=date(2026, 9, 30),
+    )
+
+    activities = client.get(
+        activities_url,
+        {"start": "2026-09-01", "end": "2026-09-30"},
+    )
+    assert activities.status_code == status.HTTP_200_OK
+    activities_body = activities.json()
+    assert activities_body["count"] == 1
+    assert len(activities_body["results"]) == 1
+    row = activities_body["results"][0]
+    assert row["id"] == str(activity.id)
+    assert row["title"] == "E2E campaign"
+    assert row["activity_type"] == "content"
+
+    filtered = client.get(
+        activities_url,
+        {"start": "2026-09-01", "end": "2026-09-30", "activity_type": "content"},
+    )
+    assert filtered.status_code == status.HTTP_200_OK
+    assert filtered.json()["count"] == 1
+
+    assert client.get(
+        activities_url,
+        {"start": "2026-09-01", "end": "2026-09-30", "activity_type": "promotion"},
+    ).status_code == status.HTTP_400_BAD_REQUEST
+
+    detail_url = f"/api/calendar/activities/{activity.id}/"
+    assert client.get(f"/api/calendar/activities/{draft.id}/").status_code == (
+        status.HTTP_404_NOT_FOUND
+    )
+    missing_detail = client.get(
+        "/api/calendar/activities/00000000-0000-0000-0000-000000000099/"
+    )
+    assert missing_detail.status_code == status.HTTP_404_NOT_FOUND
+
+    detail = client.get(detail_url)
+    assert detail.status_code == status.HTTP_200_OK
+    detail_body = detail.json()
+    assert detail_body["id"] == str(activity.id)
+    assert detail_body["detail"]["description"] == "E2E detail text"
+    assert detail_body["detail"]["estimated_revenue"] == {
+        "amount": "1000",
+        "currency": "USD",
+    }
+    assert detail_body["detail"]["conversion_metric"] == {
+        "value": "25",
+        "unit": "percent",
+    }
+
+    annotations = client.get(
+        annotations_url,
+        {"start_date": "2026-09-01", "end_date": "2026-09-30"},
+    )
+    assert annotations.status_code == status.HTTP_200_OK
+    annotations_body = annotations.json()
+    assert len(annotations_body["observances"]) == 1
+    assert annotations_body["observances"][0]["name"] == "E2E Observance"
+    assert len(annotations_body["overlays"]) == 1
+    assert annotations_body["overlays"][0]["label"] == "E2E overlay"
+    assert annotations_body["overlays"][0]["color"] == "#A1B2C3"
 
     not_found = client.get("/api/no-such-route/")
     assert not_found.status_code == status.HTTP_404_NOT_FOUND
