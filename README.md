@@ -46,7 +46,7 @@ Access to `/api/manage-users/*` requires `can_manage_users` on the user's profil
 python manage.py grant_user_manager <username>
 ```
 
-The command creates the user's profile if it is missing and is safe to run more than once. That manager can then enable or disable other accounts through the API.
+The command creates the user's profile if it is missing and is safe to run more than once. That manager can then enable or disable other accounts through the API, and can also manage categories (`/api/management/categories`).
 
 ### Calendar access and data
 
@@ -108,13 +108,20 @@ All paths are under `/api/`. Request and response shapes: [`docs/api-contract.md
 | `GET` | `/api/manage-users/users/` | Bearer JWT + `can_manage_users` | Paginated user list (6 per page), search and filters |
 | `POST` | `/api/manage-users/invitations/` | Bearer JWT + `can_manage_users` | Invite a team member by email |
 | `PATCH` | `/api/manage-users/users/<user_id>/status/` | Bearer JWT + `can_manage_users` | Enable/disable an account |
+| `GET` | `/api/management/categories` | Bearer JWT + `can_manage_users` | Paginated category list (6 per page), name search, optional `active_only` |
+| `POST` | `/api/management/categories` | Bearer JWT + `can_manage_users` | Create a category |
+| `PATCH` | `/api/management/categories/<id>` | Bearer JWT + `can_manage_users` | Edit name, description, or status |
+| `PATCH` | `/api/management/categories/<id>/status` | Bearer JWT + `can_manage_users` | Set category active/inactive |
+| `DELETE` | `/api/management/categories/<id>` | Bearer JWT + `can_manage_users` | Delete an unreferenced category |
 | `GET` | `/api/calendar/activities/` | Bearer JWT + Marketing Team Member role | List scheduled activities in an inclusive date range |
 | `GET` | `/api/calendar/activities/<activity_id>/` | Bearer JWT + Marketing Team Member role | Activity overlay details and metrics |
 | `GET` | `/api/calendar/annotations/` | Bearer JWT + Marketing Team Member role | Observances and background calendar overlays for a date range |
 
 Calendar routes require the authenticated user's profile `role` to be exactly `Marketing Team Member` (the profile `role` field does not grant user management).
 
-Error responses use JSON: `{"detail": "<message>", "code": "<code>"}`.
+Error responses use JSON: `{"detail": "<message>", "code": "<code>"}`. Category create/edit/status field validation uses `{"errors": {"<field>": ["<message>"]}}`.
+
+A category that is referenced by an activity type cannot be deleted (`409`); it can still be disabled. Duplicate category names are allowed.
 
 **Invitations:** creating an invitation stores it and sends an invitation email through Django's email backend. Accepting an invitation (sign-up from the email) is **out of scope** for this backend: an administrator creates the account (e.g. Django admin or `createsuperuser`) after inviting.
 

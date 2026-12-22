@@ -15,6 +15,7 @@ from rest_framework.test import APIClient
 
 from apps.calendar.models import Activity, CalendarOverlay, Observance
 from apps.calendar.permissions import MARKETING_TEAM_MEMBER_ROLE
+from apps.management.models import ActivityType, Category
 
 PASSWORD = "e2e-password-abc123"
 
@@ -320,6 +321,82 @@ def test_full_api_end_to_end(
         format="json",
     )
     assert self_disable.status_code == status.HTTP_409_CONFLICT
+
+    categories_url = "/api/management/categories"
+    client.credentials()
+    assert client.get(categories_url).status_code == status.HTTP_401_UNAUTHORIZED
+
+    _auth(client, member_tokens["access"])
+    assert client.get(categories_url).status_code == status.HTTP_403_FORBIDDEN
+    assert client.post(categories_url, {"name": "Blocked"}, format="json").status_code == (
+        status.HTTP_403_FORBIDDEN
+    )
+    assert Category.objects.count() == 0
+
+    _auth(client, mgr_tokens["access"])
+    assert client.get(categories_url, {"page": "abc"}).status_code == status.HTTP_400_BAD_REQUEST
+
+    blank_category = client.post(categories_url, {"name": "  "}, format="json")
+    assert blank_category.status_code == status.HTTP_400_BAD_REQUEST
+    assert "name" in blank_category.json()["errors"]
+    assert Category.objects.count() == 0
+
+    created_category = client.post(
+        categories_url,
+        {"name": "E2E Category", "description": "From e2e"},
+        format="json",
+    )
+    assert created_category.status_code == status.HTTP_201_CREATED
+    created_body = created_category.json()
+    assert created_body["name"] == "E2E Category"
+    assert created_body["description"] == "From e2e"
+    assert created_body["status"] is True
+    category_id = created_body["id"]
+
+    duplicate = client.post(categories_url, {"name": "E2E Category"}, format="json")
+    assert duplicate.status_code == status.HTTP_201_CREATED
+
+    listed = client.get(categories_url, {"search": "e2e category"})
+    assert listed.status_code == status.HTTP_200_OK
+    list_body = listed.json()
+    assert list_body["page_size"] == 6
+    assert list_body["total"] == 2
+    assert {row["id"] for row in list_body["results"]} == {
+        category_id,
+        duplicate.json()["id"],
+    }
+
+    patched_category = client.patch(
+        f"{categories_url}/{category_id}",
+        {"description": "Updated e2e"},
+        format="json",
+    )
+    assert patched_category.status_code == status.HTTP_200_OK
+    assert patched_category.json()["description"] == "Updated e2e"
+    assert patched_category.json()["created_date"] == created_body["created_date"]
+
+    disabled = client.patch(
+        f"{categories_url}/{category_id}/status",
+        {"status": False},
+        format="json",
+    )
+    assert disabled.status_code == status.HTTP_200_OK
+    assert disabled.json() == {"id": category_id, "status": False}
+
+    active_only = client.get(categories_url, {"active_only": "true"})
+    assert active_only.status_code == status.HTTP_200_OK
+    assert all(row["status"] is True for row in active_only.json()["results"])
+    assert category_id not in {row["id"] for row in active_only.json()["results"]}
+
+    ActivityType.objects.create(title="Uses e2e category", category_id=category_id)
+    referenced_delete = client.delete(f"{categories_url}/{category_id}")
+    assert referenced_delete.status_code == status.HTTP_409_CONFLICT
+    assert Category.objects.filter(pk=category_id).exists()
+
+    other_id = duplicate.json()["id"]
+    deleted = client.delete(f"{categories_url}/{other_id}")
+    assert deleted.status_code == status.HTTP_204_NO_CONTENT
+    assert not Category.objects.filter(pk=other_id).exists()
 
     activities_url = "/api/calendar/activities/"
     annotations_url = "/api/calendar/annotations/"

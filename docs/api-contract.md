@@ -519,6 +519,207 @@ No-op when the account already has the requested status (`200` with same shape).
 
 ---
 
+### `GET /api/management/categories`
+
+Paginated category list for the manage-category table and the activity-type category selector. Requires the same management permission as user management (`profile.can_manage_users`). Page size is 6. `active_only=true` filters to active categories **before** pagination; consumers must request further pages to load every active choice.
+
+| | |
+| --- | --- |
+| **Auth** | Required — Bearer access token |
+| **Permission** | Active user with `profile.can_manage_users == true` |
+
+**Query parameters:**
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `search` | string | no | Case-insensitive partial match on category `name`. Must not contain NUL (`\x00`). |
+| `page` | string | no | Positive integer without leading zeros, default `1`; page size is 6 |
+| `active_only` | string | no | `true` (active only) or `false` (inactive only). Omitted: no status filter |
+
+**Request body:** none.
+
+**Success:** `200`
+
+```json
+{
+  "results": [
+    {
+      "id": "integer",
+      "name": "string",
+      "description": "string",
+      "status": "boolean",
+      "created_date": "string — ISO 8601 UTC with Z suffix"
+    }
+  ],
+  "page": "integer — current page",
+  "page_size": 6,
+  "total": "integer — count after filters"
+}
+```
+
+**Errors:**
+
+| Status | Body |
+| --- | --- |
+| `400` | `code` `invalid` — `detail` is one of: `Invalid search.`; `Invalid filter.`; `Invalid page: must be a positive whole number (1, 2, 3, ...).`; `Page out of range.` |
+| `401` | Not authenticated / invalid token / inactive user |
+| `403` | `{ "detail": "You do not have permission to manage categories.", "code": "permission_denied" }` |
+| `403` | `{ "detail": "Inactive account.", "code": "permission_denied" }` |
+| `500` | `{ "detail": "Category list retrieval failed.", "code": "server_error" }` — no `results` payload |
+
+---
+
+### `POST /api/management/categories`
+
+Create a category. New records start active with a server-generated `created_date`. Duplicate names are allowed. Name must be nonblank after trimming.
+
+| | |
+| --- | --- |
+| **Auth** | Required — Bearer access token; same permission as the category list |
+
+**Path / query parameters:** none.
+
+**Request body (JSON):**
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `name` | string | yes — nonblank |
+| `description` | string | no — omitted or null becomes `""` |
+
+**Success:** `201`
+
+```json
+{
+  "id": "integer",
+  "name": "string",
+  "description": "string",
+  "status": true,
+  "created_date": "string — ISO 8601 UTC with Z suffix"
+}
+```
+
+**Errors:**
+
+| Status | Body |
+| --- | --- |
+| `400` | `{ "errors": { "<field>": ["<message>"] } }` — field validation (blank/missing `name`, unknown fields) |
+| `400` | `code` `invalid` — invalid JSON object (`detail`) |
+| `401` | Not authenticated / invalid token / inactive user |
+| `403` | Permission denied (same as category list) |
+| `500` | `{ "detail": "Category save failed.", "code": "server_error" }` |
+
+---
+
+### `PATCH /api/management/categories/{id}`
+
+Partially update the selected category. Only submitted fields are persisted. `created_date` is immutable. Duplicate names are allowed. A supplied name must be nonblank after trimming.
+
+| | |
+| --- | --- |
+| **Auth** | Required — Bearer access token; same permission as the category list |
+
+**Path parameters:**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `id` | integer | Target category primary key |
+
+**Request body (JSON):** all fields optional; unknown keys are rejected.
+
+| Field | Type | Constraints |
+| --- | --- | --- |
+| `name` | string | nonblank if present |
+| `description` | string | may be blank |
+| `status` | boolean | |
+
+**Success:** `200` — same object shape as a list row.
+
+**Errors:**
+
+| Status | Body |
+| --- | --- |
+| `400` | `{ "errors": { "<field>": ["<message>"] } }` — field validation |
+| `400` | `code` `invalid` — invalid JSON object (`detail`) |
+| `401` | Not authenticated / invalid token / inactive user |
+| `403` | Permission denied (same as category list) |
+| `404` | `{ "detail": "Category not found.", "code": "not_found" }` |
+| `500` | `{ "detail": "Category save failed.", "code": "server_error" }` |
+
+---
+
+### `PATCH /api/management/categories/{id}/status`
+
+Set the category active/inactive flag. Does not change name, description, `created_date`, or existing references (e.g. activity types).
+
+| | |
+| --- | --- |
+| **Auth** | Required — Bearer access token; same permission as the category list |
+
+**Path parameters:**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `id` | integer | Target category primary key |
+
+**Request body (JSON):**
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `status` | boolean | yes |
+
+**Success:** `200`
+
+```json
+{
+  "id": "integer",
+  "status": "boolean — stored status"
+}
+```
+
+No-op when the category already has the requested status (`200` with same shape).
+
+**Errors:**
+
+| Status | Body |
+| --- | --- |
+| `400` | `{ "errors": { "status": ["<message>"] } }` — missing or invalid `status` |
+| `401` | Not authenticated / invalid token / inactive user |
+| `403` | Permission denied (same as category list) |
+| `404` | `{ "detail": "Category not found.", "code": "not_found" }` |
+| `500` | `{ "detail": "Category save failed.", "code": "server_error" }` |
+
+---
+
+### `DELETE /api/management/categories/{id}`
+
+Delete an unreferenced category. A category referenced by an activity type cannot be deleted; disable it instead.
+
+| | |
+| --- | --- |
+| **Auth** | Required — Bearer access token; same permission as the category list |
+
+**Path parameters:**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `id` | integer | Target category primary key |
+
+**Request body:** none.
+
+**Success:** `204` — empty body.
+
+**Errors:**
+
+| Status | Body |
+| --- | --- |
+| `401` | Not authenticated / invalid token / inactive user |
+| `403` | Permission denied (same as category list) |
+| `404` | `{ "detail": "Category not found.", "code": "not_found" }` |
+| `409` | `{ "detail": "This category is referenced by an activity type and cannot be deleted.", "code": "conflict" }` |
+| `500` | `{ "detail": "Category deletion failed.", "code": "server_error" }` |
+
+---
+
 ### `GET /api/calendar/activities/`
 
 List scheduled activities whose inclusive date range overlaps the requested range. Only `status` `scheduled` is included. Missing `end_date` is treated as the start date for overlap. Results ordered by `start_date` then `id`; no pagination. `count` equals `results.length` after any filter.
