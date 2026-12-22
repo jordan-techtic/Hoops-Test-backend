@@ -5,7 +5,7 @@ src = [".", "api", "apps", "config", "profiles", "users"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
-per-file-ignores = {"api/migrations/*.py" = ["E501"], "apps/calendar/migrations/*.py" = ["E501", "I001"], "profiles/migrations/*.py" = ["E501"], "users/migrations/*.py" = ["E501"]}
+per-file-ignores = {"api/migrations/*.py" = ["E501"], "apps/calendar/migrations/*.py" = ["E501", "I001"], "apps/management/migrations/*.py" = ["E501", "I001"], "profiles/migrations/*.py" = ["E501"], "users/migrations/*.py" = ["E501"]}
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.test_settings"

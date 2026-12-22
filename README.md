@@ -46,7 +46,7 @@ Access to `/api/manage-users/*` requires `can_manage_users` on the user's profil
 python manage.py grant_user_manager <username>
 ```
 
-The command creates the user's profile if it is missing and is safe to run more than once. That manager can then enable or disable other accounts through the API.
+The command creates the user's profile if it is missing and is safe to run more than once. That manager can then enable or disable other accounts through the API, and can also manage categories, holidays, and activity types (`/api/management/categories`, `/api/management/holidays`, `/api/management/activity-types`).
 
 ### Calendar access and data
 
@@ -108,13 +108,33 @@ All paths are under `/api/`. Request and response shapes: [`docs/api-contract.md
 | `GET` | `/api/manage-users/users/` | Bearer JWT + `can_manage_users` | Paginated user list (6 per page), search and filters |
 | `POST` | `/api/manage-users/invitations/` | Bearer JWT + `can_manage_users` | Invite a team member by email |
 | `PATCH` | `/api/manage-users/users/<user_id>/status/` | Bearer JWT + `can_manage_users` | Enable/disable an account |
+| `GET` | `/api/management/categories` | Bearer JWT + `can_manage_users` | Paginated category list (6 per page), name search, optional `active_only` |
+| `POST` | `/api/management/categories` | Bearer JWT + `can_manage_users` | Create a category |
+| `PATCH` | `/api/management/categories/<id>` | Bearer JWT + `can_manage_users` | Edit name, description, or status |
+| `PATCH` | `/api/management/categories/<id>/status` | Bearer JWT + `can_manage_users` | Set category active/inactive |
+| `DELETE` | `/api/management/categories/<id>` | Bearer JWT + `can_manage_users` | Delete an unreferenced category |
+| `GET` | `/api/management/holidays` | Bearer JWT + `can_manage_users` | Paginated holiday list (6 per page), name search |
+| `POST` | `/api/management/holidays` | Bearer JWT + `can_manage_users` | Create a dated holiday |
+| `PATCH` | `/api/management/holidays/<id>` | Bearer JWT + `can_manage_users` | Edit name, dates, or status |
+| `PATCH` | `/api/management/holidays/<id>/status` | Bearer JWT + `can_manage_users` | Set holiday active/inactive |
+| `DELETE` | `/api/management/holidays/<id>` | Bearer JWT + `can_manage_users` | Delete a holiday |
+| `POST` | `/api/management/holidays/import` | Bearer JWT + `can_manage_users` | Atomically import holidays from CSV |
+| `GET` | `/api/management/activity-types` | Bearer JWT + `can_manage_users` | Paginated activity type list (6 per page), name search |
+| `POST` | `/api/management/activity-types` | Bearer JWT + `can_manage_users` | Create an activity type (name, optional icon, category, description, color) |
+| `PATCH` | `/api/management/activity-types/<id>` | Bearer JWT + `can_manage_users` | Edit name, icon, description, category, color, or status |
+| `PATCH` | `/api/management/activity-types/<id>/status` | Bearer JWT + `can_manage_users` | Set activity type active/inactive |
+| `DELETE` | `/api/management/activity-types/<id>` | Bearer JWT + `can_manage_users` | Delete an unreferenced activity type |
 | `GET` | `/api/calendar/activities/` | Bearer JWT + Marketing Team Member role | List scheduled activities in an inclusive date range |
 | `GET` | `/api/calendar/activities/<activity_id>/` | Bearer JWT + Marketing Team Member role | Activity overlay details and metrics |
 | `GET` | `/api/calendar/annotations/` | Bearer JWT + Marketing Team Member role | Observances and background calendar overlays for a date range |
 
 Calendar routes require the authenticated user's profile `role` to be exactly `Marketing Team Member` (the profile `role` field does not grant user management).
 
-Error responses use JSON: `{"detail": "<message>", "code": "<code>"}`.
+Error responses use JSON: `{"detail": "<message>", "code": "<code>"}`. Category, holiday, and activity-type create/edit/status field validation uses `{"errors": {"<field>": ["<message>"]}}`. Holiday CSV import row failures use `{"row_errors": [{"row": <n>, "field": "<field>", "message": "<message>"}]}`.
+
+A category that is referenced by an activity type cannot be deleted (`409`); it can still be disabled. An activity type referenced by a scheduled calendar activity cannot be deleted (`409`); disabling it leaves the reference intact. Duplicate category, holiday, and activity-type names are allowed. CSV import treats the same trimmed holiday name plus start and end dates as a duplicate (status is ignored for that comparison) and rejects the whole file.
+
+Creating an activity type accepts `name` (the panel Title) plus optional `icon`, `description`, `category_id`, and `color` in one request. Invalid panel values create no record. New records start active.
 
 **Invitations:** creating an invitation stores it and sends an invitation email through Django's email backend. Accepting an invitation (sign-up from the email) is **out of scope** for this backend: an administrator creates the account (e.g. Django admin or `createsuperuser`) after inviting.
 
@@ -127,6 +147,8 @@ pytest            # or: python manage.py test
 ruff check .
 python manage.py makemigrations --check --dry-run
 ```
+
+`api/tests/test_e2e_api.py` calls every documented `/api/` endpoint (success and main error cases) against the test database, so the test command is the proof that the whole API works together.
 
 Tests use `config.test_settings`:
 

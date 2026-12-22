@@ -32,6 +32,13 @@ class Activity(models.Model):
     end_date = models.DateField(null=True, blank=True)
     campaign_code = models.CharField(max_length=64, blank=True, default="")
     activity_type = models.CharField(max_length=32, choices=ActivityType.choices)
+    catalog_activity_type = models.ForeignKey(
+        "management.ActivityType",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="scheduled_activities",
+    )
     event = models.CharField(max_length=255, null=True, blank=True)
     event_cover_url = models.URLField(max_length=2048, null=True, blank=True)
     description = models.TextField(null=True, blank=True)

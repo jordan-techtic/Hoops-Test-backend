@@ -13,6 +13,7 @@ urlpatterns = [
     path("me/", include("profiles.urls")),
     path("manage-users/", include("users.urls")),
     path("calendar/", include("apps.calendar.urls")),
+    path("management/", include("apps.management.urls")),
     path(
         "media/private/avatars/<int:user_id>/",
         PrivateAvatarView.as_view(),
