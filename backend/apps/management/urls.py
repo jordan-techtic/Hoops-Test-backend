@@ -4,6 +4,10 @@ from apps.management.views import (
     CategoryDetailView,
     CategoryListCreateView,
     CategoryStatusView,
+    HolidayDetailView,
+    HolidayImportView,
+    HolidayListCreateView,
+    HolidayStatusView,
 )
 
 urlpatterns = [
@@ -17,5 +21,17 @@ urlpatterns = [
         "categories/<int:category_id>/status",
         CategoryStatusView.as_view(),
         name="management-category-status",
+    ),
+    path("holidays", HolidayListCreateView.as_view(), name="management-holidays"),
+    path("holidays/import", HolidayImportView.as_view(), name="management-holidays-import"),
+    path(
+        "holidays/<int:holiday_id>",
+        HolidayDetailView.as_view(),
+        name="management-holiday-detail",
+    ),
+    path(
+        "holidays/<int:holiday_id>/status",
+        HolidayStatusView.as_view(),
+        name="management-holiday-status",
     ),
 ]

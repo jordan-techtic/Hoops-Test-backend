@@ -92,3 +92,59 @@ class CategoryStatusSerializer(serializers.Serializer):
         if "status" not in data:
             raise serializers.ValidationError({"status": ["This field is required."]})
         return super().to_internal_value(data)
+
+
+HOLIDAY_CREATE_FIELDS = frozenset({"name", "start_date", "end_date"})
+HOLIDAY_UPDATE_FIELDS = frozenset({"name", "start_date", "end_date", "status"})
+END_BEFORE_START_MESSAGE = "End date must not be before start date."
+
+
+def _reject_end_before_start(start_date, end_date) -> None:
+    if start_date is not None and end_date is not None and end_date < start_date:
+        raise serializers.ValidationError({"end_date": [END_BEFORE_START_MESSAGE]})
+
+
+class HolidayCreateSerializer(serializers.Serializer):
+    name = serializers.CharField(allow_blank=False)
+    start_date = serializers.DateField()
+    end_date = serializers.DateField()
+
+    def to_internal_value(self, data):
+        data = _require_object(data)
+        _reject_unknown(data, HOLIDAY_CREATE_FIELDS)
+        missing = [field for field in ("name", "start_date", "end_date") if field not in data]
+        if missing:
+            raise serializers.ValidationError(
+                {field: ["This field is required."] for field in missing}
+            )
+        return super().to_internal_value(data)
+
+    def validate_name(self, value: str) -> str:
+        return _normalize_name(value)
+
+    def validate(self, attrs):
+        _reject_end_before_start(attrs.get("start_date"), attrs.get("end_date"))
+        return attrs
+
+
+class HolidayUpdateSerializer(serializers.Serializer):
+    name = serializers.CharField(required=False, allow_blank=False)
+    start_date = serializers.DateField(required=False)
+    end_date = serializers.DateField(required=False)
+    status = serializers.BooleanField(required=False)
+
+    def to_internal_value(self, data):
+        data = _require_object(data)
+        _reject_unknown(data, HOLIDAY_UPDATE_FIELDS)
+        return super().to_internal_value(data)
+
+    def validate_name(self, value: str) -> str:
+        return _normalize_name(value)
+
+    def validate(self, attrs):
+        _reject_end_before_start(attrs.get("start_date"), attrs.get("end_date"))
+        return attrs
+
+
+class HolidayStatusSerializer(CategoryStatusSerializer):
+    pass

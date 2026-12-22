@@ -15,7 +15,7 @@ from rest_framework.test import APIClient
 
 from apps.calendar.models import Activity, CalendarOverlay, Observance
 from apps.calendar.permissions import MARKETING_TEAM_MEMBER_ROLE
-from apps.management.models import ActivityType, Category
+from apps.management.models import ActivityType, Category, Holiday
 
 PASSWORD = "e2e-password-abc123"
 
@@ -397,6 +397,112 @@ def test_full_api_end_to_end(
     deleted = client.delete(f"{categories_url}/{other_id}")
     assert deleted.status_code == status.HTTP_204_NO_CONTENT
     assert not Category.objects.filter(pk=other_id).exists()
+
+    holidays_url = "/api/management/holidays"
+    client.credentials()
+    assert client.get(holidays_url).status_code == status.HTTP_401_UNAUTHORIZED
+
+    _auth(client, member_tokens["access"])
+    assert client.get(holidays_url).status_code == status.HTTP_403_FORBIDDEN
+    assert client.post(
+        holidays_url,
+        {"name": "Blocked", "start_date": "2026-12-25", "end_date": "2026-12-25"},
+        format="json",
+    ).status_code == status.HTTP_403_FORBIDDEN
+    assert Holiday.objects.count() == 0
+
+    _auth(client, mgr_tokens["access"])
+    assert client.get(holidays_url, {"page": "abc"}).status_code == status.HTTP_400_BAD_REQUEST
+
+    blank_holiday = client.post(
+        holidays_url,
+        {"name": "  ", "start_date": "2026-12-25", "end_date": "2026-12-25"},
+        format="json",
+    )
+    assert blank_holiday.status_code == status.HTTP_400_BAD_REQUEST
+    assert "name" in blank_holiday.json()["errors"]
+
+    reversed_holiday = client.post(
+        holidays_url,
+        {"name": "Bad range", "start_date": "2026-12-26", "end_date": "2026-12-25"},
+        format="json",
+    )
+    assert reversed_holiday.status_code == status.HTTP_400_BAD_REQUEST
+    assert "end_date" in reversed_holiday.json()["errors"]
+    assert Holiday.objects.count() == 0
+
+    created_holiday = client.post(
+        holidays_url,
+        {"name": "E2E Holiday", "start_date": "2026-12-24", "end_date": "2026-12-26"},
+        format="json",
+    )
+    assert created_holiday.status_code == status.HTTP_201_CREATED
+    created_holiday_body = created_holiday.json()
+    assert created_holiday_body["name"] == "E2E Holiday"
+    assert created_holiday_body["start_date"] == "2026-12-24"
+    assert created_holiday_body["end_date"] == "2026-12-26"
+    assert created_holiday_body["status"] is True
+    holiday_id = created_holiday_body["id"]
+
+    duplicate_holiday = client.post(
+        holidays_url,
+        {"name": "E2E Holiday", "start_date": "2027-01-01", "end_date": "2027-01-01"},
+        format="json",
+    )
+    assert duplicate_holiday.status_code == status.HTTP_201_CREATED
+
+    listed_holidays = client.get(holidays_url, {"search": "e2e holiday"})
+    assert listed_holidays.status_code == status.HTTP_200_OK
+    holiday_list = listed_holidays.json()
+    assert holiday_list["page_size"] == 6
+    assert holiday_list["total"] == 2
+
+    patched_holiday = client.patch(
+        f"{holidays_url}/{holiday_id}",
+        {"end_date": "2026-12-25"},
+        format="json",
+    )
+    assert patched_holiday.status_code == status.HTTP_200_OK
+    assert patched_holiday.json()["end_date"] == "2026-12-25"
+
+    disabled_holiday = client.patch(
+        f"{holidays_url}/{holiday_id}/status",
+        {"status": False},
+        format="json",
+    )
+    assert disabled_holiday.status_code == status.HTTP_200_OK
+    assert disabled_holiday.json() == {"id": holiday_id, "status": False}
+
+    import_csv = SimpleUploadedFile(
+        "holidays.csv",
+        b"name,start_date,end_date,status\nImported Day,2026-11-11,2026-11-11,false\n",
+        content_type="text/csv",
+    )
+    imported = client.post(f"{holidays_url}/import", {"file": import_csv}, format="multipart")
+    assert imported.status_code == status.HTTP_201_CREATED
+    assert imported.json() == {"imported_count": 1}
+    imported_row = Holiday.objects.get(name="Imported Day")
+    assert imported_row.status is False
+
+    bad_import = SimpleUploadedFile(
+        "holidays.csv",
+        b"name,start_date,end_date,status\nImported Day,2026-11-11,2026-11-11,true\n",
+        content_type="text/csv",
+    )
+    duplicate_import = client.post(
+        f"{holidays_url}/import",
+        {"file": bad_import},
+        format="multipart",
+    )
+    assert duplicate_import.status_code == status.HTTP_400_BAD_REQUEST
+    assert "row_errors" in duplicate_import.json()
+    assert Holiday.objects.filter(name="Imported Day").count() == 1
+
+    extra_holiday_id = duplicate_holiday.json()["id"]
+    deleted_holiday = client.delete(f"{holidays_url}/{extra_holiday_id}")
+    assert deleted_holiday.status_code == status.HTTP_204_NO_CONTENT
+    assert not Holiday.objects.filter(pk=extra_holiday_id).exists()
+    assert Holiday.objects.filter(pk=holiday_id).exists()
 
     activities_url = "/api/calendar/activities/"
     annotations_url = "/api/calendar/annotations/"

@@ -46,7 +46,7 @@ Access to `/api/manage-users/*` requires `can_manage_users` on the user's profil
 python manage.py grant_user_manager <username>
 ```
 
-The command creates the user's profile if it is missing and is safe to run more than once. That manager can then enable or disable other accounts through the API, and can also manage categories (`/api/management/categories`).
+The command creates the user's profile if it is missing and is safe to run more than once. That manager can then enable or disable other accounts through the API, and can also manage categories and holidays (`/api/management/categories`, `/api/management/holidays`).
 
 ### Calendar access and data
 
@@ -113,15 +113,21 @@ All paths are under `/api/`. Request and response shapes: [`docs/api-contract.md
 | `PATCH` | `/api/management/categories/<id>` | Bearer JWT + `can_manage_users` | Edit name, description, or status |
 | `PATCH` | `/api/management/categories/<id>/status` | Bearer JWT + `can_manage_users` | Set category active/inactive |
 | `DELETE` | `/api/management/categories/<id>` | Bearer JWT + `can_manage_users` | Delete an unreferenced category |
+| `GET` | `/api/management/holidays` | Bearer JWT + `can_manage_users` | Paginated holiday list (6 per page), name search |
+| `POST` | `/api/management/holidays` | Bearer JWT + `can_manage_users` | Create a dated holiday |
+| `PATCH` | `/api/management/holidays/<id>` | Bearer JWT + `can_manage_users` | Edit name, dates, or status |
+| `PATCH` | `/api/management/holidays/<id>/status` | Bearer JWT + `can_manage_users` | Set holiday active/inactive |
+| `DELETE` | `/api/management/holidays/<id>` | Bearer JWT + `can_manage_users` | Delete a holiday |
+| `POST` | `/api/management/holidays/import` | Bearer JWT + `can_manage_users` | Atomically import holidays from CSV |
 | `GET` | `/api/calendar/activities/` | Bearer JWT + Marketing Team Member role | List scheduled activities in an inclusive date range |
 | `GET` | `/api/calendar/activities/<activity_id>/` | Bearer JWT + Marketing Team Member role | Activity overlay details and metrics |
 | `GET` | `/api/calendar/annotations/` | Bearer JWT + Marketing Team Member role | Observances and background calendar overlays for a date range |
 
 Calendar routes require the authenticated user's profile `role` to be exactly `Marketing Team Member` (the profile `role` field does not grant user management).
 
-Error responses use JSON: `{"detail": "<message>", "code": "<code>"}`. Category create/edit/status field validation uses `{"errors": {"<field>": ["<message>"]}}`.
+Error responses use JSON: `{"detail": "<message>", "code": "<code>"}`. Category and holiday create/edit/status field validation uses `{"errors": {"<field>": ["<message>"]}}`. Holiday CSV import row failures use `{"row_errors": [{"row": <n>, "field": "<field>", "message": "<message>"}]}`.
 
-A category that is referenced by an activity type cannot be deleted (`409`); it can still be disabled. Duplicate category names are allowed.
+A category that is referenced by an activity type cannot be deleted (`409`); it can still be disabled. Duplicate category names are allowed. Duplicate holiday names are allowed; CSV import treats the same trimmed name plus start and end dates as a duplicate (status is ignored for that comparison) and rejects the whole file.
 
 **Invitations:** creating an invitation stores it and sends an invitation email through Django's email backend. Accepting an invitation (sign-up from the email) is **out of scope** for this backend: an administrator creates the account (e.g. Django admin or `createsuperuser`) after inviting.
 

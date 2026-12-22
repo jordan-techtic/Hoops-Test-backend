@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+import csv
+import io
 import math
 import re
+from datetime import date
 from typing import Any
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import ProtectedError, QuerySet
 
-from apps.management.models import Category
+from apps.management.models import Category, Holiday
+from apps.management.serializers import END_BEFORE_START_MESSAGE
 
 CATEGORIES_PAGE_SIZE = 6
+HOLIDAYS_PAGE_SIZE = 6
 PAGE_PATTERN = re.compile(r"[1-9][0-9]*")
 PAGE_MAX_DIGITS = 9
 INVALID_PAGE_MESSAGE = "Invalid page: must be a positive whole number (1, 2, 3, ...)."
@@ -17,6 +22,9 @@ INVALID_FILTER_MESSAGE = "Invalid filter."
 CATEGORY_REFERENCED_MESSAGE = (
     "This category is referenced by an activity type and cannot be deleted."
 )
+HOLIDAY_IMPORT_LOCK_KEY = 872_451_003
+CSV_HEADERS = ("name", "start_date", "end_date", "status")
+SUPPORTED_CSV_CONTENT_TYPES = frozenset({"text/csv", "application/csv"})
 
 
 class CategoryListValidationError(Exception):
@@ -71,7 +79,11 @@ def parse_active_only(raw: str | None) -> bool | None:
     raise CategoryListValidationError(INVALID_FILTER_MESSAGE)
 
 
-def parse_page(page_raw: str | None, filtered_total: int) -> int:
+def parse_page(
+    page_raw: str | None,
+    filtered_total: int,
+    page_size: int = CATEGORIES_PAGE_SIZE,
+) -> int:
     if page_raw is None or page_raw == "":
         page = 1
     else:
@@ -81,7 +93,7 @@ def parse_page(page_raw: str | None, filtered_total: int) -> int:
             raise CategoryListValidationError("Page out of range.")
         page = int(page_raw)
 
-    max_page = max(1, math.ceil(filtered_total / CATEGORIES_PAGE_SIZE))
+    max_page = max(1, math.ceil(filtered_total / page_size))
     if filtered_total > 0 and page > max_page:
         raise CategoryListValidationError("Page out of range.")
     if filtered_total == 0 and page > 1:
@@ -169,3 +181,300 @@ def delete_category(category_id: int) -> None:
         raise CategoryReferencedError() from exc
     except Exception as exc:
         raise CategorySaveError() from exc
+
+
+class HolidayNotFoundError(Exception):
+    pass
+
+
+class HolidaySaveError(Exception):
+    pass
+
+
+class HolidayValidationError(Exception):
+    def __init__(self, errors: dict[str, list[str]]) -> None:
+        self.errors = errors
+        super().__init__(errors)
+
+
+class HolidayImportError(Exception):
+    def __init__(self, row_errors: list[dict[str, Any]]) -> None:
+        self.row_errors = row_errors
+        super().__init__(row_errors)
+
+
+def serialize_holiday(holiday: Holiday) -> dict[str, Any]:
+    return {
+        "id": holiday.pk,
+        "name": holiday.name,
+        "start_date": holiday.start_date.isoformat(),
+        "end_date": holiday.end_date.isoformat(),
+        "status": holiday.status,
+    }
+
+
+def build_filtered_holiday_queryset(*, search: str | None) -> QuerySet[Holiday]:
+    _validate_optional_query_text(search, "search")
+    queryset = Holiday.objects.all()
+    if search:
+        queryset = queryset.filter(name__icontains=search)
+    return queryset.order_by("id")
+
+
+def paginate_holidays(queryset: QuerySet[Holiday], page: int) -> list[Holiday]:
+    start = (page - 1) * HOLIDAYS_PAGE_SIZE
+    end = start + HOLIDAYS_PAGE_SIZE
+    return list(queryset[start:end])
+
+
+def _reject_end_before_start(start_date: date, end_date: date) -> None:
+    if end_date < start_date:
+        raise HolidayValidationError({"end_date": [END_BEFORE_START_MESSAGE]})
+
+
+@transaction.atomic
+def create_holiday(*, name: str, start_date: date, end_date: date) -> Holiday:
+    _reject_end_before_start(start_date, end_date)
+    try:
+        return Holiday.objects.create(
+            name=name,
+            start_date=start_date,
+            end_date=end_date,
+            status=True,
+        )
+    except Exception as exc:
+        raise HolidaySaveError() from exc
+
+
+@transaction.atomic
+def update_holiday(holiday_id: int, *, fields: dict[str, Any]) -> Holiday:
+    try:
+        holiday = Holiday.objects.select_for_update().get(pk=holiday_id)
+    except Holiday.DoesNotExist as exc:
+        raise HolidayNotFoundError() from exc
+
+    if not fields:
+        return holiday
+
+    start_date = fields.get("start_date", holiday.start_date)
+    end_date = fields.get("end_date", holiday.end_date)
+    _reject_end_before_start(start_date, end_date)
+
+    for field, value in fields.items():
+        setattr(holiday, field, value)
+    try:
+        holiday.save(update_fields=list(fields.keys()))
+    except Exception as exc:
+        raise HolidaySaveError() from exc
+    return holiday
+
+
+@transaction.atomic
+def update_holiday_status(holiday_id: int, *, status_value: bool) -> Holiday:
+    try:
+        holiday = Holiday.objects.select_for_update().get(pk=holiday_id)
+    except Holiday.DoesNotExist as exc:
+        raise HolidayNotFoundError() from exc
+
+    if holiday.status == status_value:
+        return holiday
+
+    holiday.status = status_value
+    try:
+        holiday.save(update_fields=["status"])
+    except Exception as exc:
+        raise HolidaySaveError() from exc
+    return holiday
+
+
+@transaction.atomic
+def delete_holiday(holiday_id: int) -> None:
+    try:
+        holiday = Holiday.objects.select_for_update().get(pk=holiday_id)
+    except Holiday.DoesNotExist as exc:
+        raise HolidayNotFoundError() from exc
+
+    try:
+        holiday.delete()
+    except Exception as exc:
+        raise HolidaySaveError() from exc
+
+
+def is_supported_csv_upload(upload) -> bool:
+    name = (getattr(upload, "name", "") or "").lower()
+    content_type = (getattr(upload, "content_type", "") or "").split(";")[0].strip().lower()
+    if name.endswith(".csv"):
+        return True
+    return content_type in SUPPORTED_CSV_CONTENT_TYPES
+
+
+def _duplicate_key(name: str, start_date: date, end_date: date) -> tuple[str, date, date]:
+    return (name.casefold(), start_date, end_date)
+
+
+def _parse_csv_date(raw: str, *, field: str, row: int) -> date | dict[str, Any]:
+    value = raw.strip()
+    if not value:
+        return {"row": row, "field": field, "message": "This field may not be blank."}
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return {"row": row, "field": field, "message": "Enter a valid ISO date (YYYY-MM-DD)."}
+
+
+def _parse_csv_status(raw: str, *, row: int) -> bool | dict[str, Any]:
+    value = raw.strip().lower()
+    if value == "true":
+        return True
+    if value == "false":
+        return False
+    if not value:
+        return {"row": row, "field": "status", "message": "This field may not be blank."}
+    return {"row": row, "field": "status", "message": "Status must be true or false."}
+
+
+def _parse_csv_name(raw: str, *, row: int) -> str | dict[str, Any]:
+    name = raw.strip()
+    if not name:
+        return {"row": row, "field": "name", "message": "This field may not be blank."}
+    return name
+
+
+def _read_upload_text(upload) -> str:
+    upload.seek(0)
+    raw = upload.read()
+    if isinstance(raw, str):
+        return raw
+    if not isinstance(raw, bytes | bytearray):
+        raw = bytes(raw)
+    return bytes(raw).decode("utf-8-sig")
+
+
+def _lock_holiday_imports() -> None:
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [HOLIDAY_IMPORT_LOCK_KEY])
+
+
+def _row_is_empty(row: dict[str, str | None]) -> bool:
+    return all(not (value or "").strip() for value in row.values())
+
+
+@transaction.atomic
+def import_holidays_csv(upload) -> int:
+    try:
+        text = _read_upload_text(upload)
+    except UnicodeDecodeError as exc:
+        raise HolidayImportError(
+            [{"row": 1, "field": "file", "message": "File is not valid UTF-8 CSV."}]
+        ) from exc
+
+    if text.strip() == "":
+        raise HolidayImportError(
+            [{"row": 1, "field": "file", "message": "CSV file is empty."}]
+        )
+
+    try:
+        reader = csv.DictReader(io.StringIO(text))
+    except csv.Error as exc:
+        raise HolidayImportError(
+            [{"row": 1, "field": "file", "message": "CSV file is malformed."}]
+        ) from exc
+
+    headers = [header.strip().lower() if header else "" for header in (reader.fieldnames or [])]
+    if set(headers) != set(CSV_HEADERS) or len(headers) != len(CSV_HEADERS):
+        raise HolidayImportError(
+            [
+                {
+                    "row": 1,
+                    "field": "header",
+                    "message": "CSV must include columns name, start_date, end_date, status.",
+                }
+            ]
+        )
+
+    _lock_holiday_imports()
+    existing_keys = {
+        _duplicate_key(holiday.name, holiday.start_date, holiday.end_date)
+        for holiday in Holiday.objects.select_for_update().all()
+    }
+
+    row_errors: list[dict[str, Any]] = []
+    pending: list[Holiday] = []
+    seen_in_file: set[tuple[str, date, date]] = set()
+
+    try:
+        rows = list(reader)
+    except csv.Error as exc:
+        raise HolidayImportError(
+            [{"row": 1, "field": "file", "message": "CSV file is malformed."}]
+        ) from exc
+
+    for index, raw_row in enumerate(rows, start=2):
+        row = {
+            (key.strip().lower() if key else ""): (value if value is not None else "")
+            for key, value in raw_row.items()
+        }
+        if _row_is_empty(row):
+            continue
+
+        name_result = _parse_csv_name(row.get("name", ""), row=index)
+        start_result = _parse_csv_date(row.get("start_date", ""), field="start_date", row=index)
+        end_result = _parse_csv_date(row.get("end_date", ""), field="end_date", row=index)
+        status_result = _parse_csv_status(row.get("status", ""), row=index)
+
+        row_invalid = False
+        for result in (name_result, start_result, end_result, status_result):
+            if isinstance(result, dict):
+                row_errors.append(result)
+                row_invalid = True
+
+        if row_invalid:
+            continue
+        if not (
+            isinstance(name_result, str)
+            and isinstance(start_result, date)
+            and isinstance(end_result, date)
+            and isinstance(status_result, bool)
+        ):
+            continue
+
+        name = name_result
+        start_date = start_result
+        end_date = end_result
+        status_value = status_result
+        if end_date < start_date:
+            row_errors.append(
+                {"row": index, "field": "end_date", "message": END_BEFORE_START_MESSAGE}
+            )
+            continue
+
+        key = _duplicate_key(name, start_date, end_date)
+        if key in existing_keys or key in seen_in_file:
+            row_errors.append(
+                {
+                    "row": index,
+                    "field": "name",
+                    "message": "Duplicate holiday with the same name and dates.",
+                }
+            )
+            continue
+
+        seen_in_file.add(key)
+        pending.append(
+            Holiday(
+                name=name,
+                start_date=start_date,
+                end_date=end_date,
+                status=status_value,
+            )
+        )
+
+    if row_errors:
+        raise HolidayImportError(row_errors)
+
+    try:
+        Holiday.objects.bulk_create(pending)
+    except Exception as exc:
+        raise HolidaySaveError() from exc
+
+    return len(pending)

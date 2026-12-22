@@ -17,6 +17,28 @@ class Category(models.Model):
         return self.name
 
 
+class Holiday(models.Model):
+    name = models.TextField()
+    start_date = models.DateField()
+    end_date = models.DateField()
+    status = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(end_date__gte=models.F("start_date")),
+                name="management_holiday_end_on_or_after_start",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["start_date", "end_date"]),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
 class ActivityType(models.Model):
     """Catalog activity type. A category referenced here cannot be deleted."""
 

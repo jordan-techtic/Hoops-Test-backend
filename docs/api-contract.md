@@ -720,6 +720,237 @@ Delete an unreferenced category. A category referenced by an activity type canno
 
 ---
 
+### `GET /api/management/holidays`
+
+Paginated holiday list for Holiday Management. Requires the same management permission as user management (`profile.can_manage_users`). Page size is 6. Holidays are dated, non-recurring records.
+
+| | |
+| --- | --- |
+| **Auth** | Required — Bearer access token |
+| **Permission** | Active user with `profile.can_manage_users == true` |
+
+**Query parameters:**
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `search` | string | no | Case-insensitive partial match on holiday `name`. Must not contain NUL (`\x00`). |
+| `page` | string | no | Positive integer without leading zeros, default `1`; page size is 6 |
+
+**Request body:** none.
+
+**Success:** `200`
+
+```json
+{
+  "results": [
+    {
+      "id": "integer",
+      "name": "string",
+      "start_date": "string — YYYY-MM-DD",
+      "end_date": "string — YYYY-MM-DD",
+      "status": "boolean"
+    }
+  ],
+  "page": "integer — current page",
+  "page_size": 6,
+  "total": "integer — count after filters"
+}
+```
+
+**Errors:**
+
+| Status | Body |
+| --- | --- |
+| `400` | `code` `invalid` — `detail` is one of: `Invalid search.`; `Invalid page: must be a positive whole number (1, 2, 3, ...).`; `Page out of range.` |
+| `401` | Not authenticated / invalid token / inactive user |
+| `403` | `{ "detail": "You do not have permission to manage holidays.", "code": "permission_denied" }` |
+| `403` | `{ "detail": "Inactive account.", "code": "permission_denied" }` |
+| `500` | `{ "detail": "Holiday list retrieval failed.", "code": "server_error" }` — no `results` payload |
+
+---
+
+### `POST /api/management/holidays`
+
+Create a dated holiday. New records start active. Duplicate names are allowed. `end_date` must not precede `start_date`.
+
+| | |
+| --- | --- |
+| **Auth** | Required — Bearer access token; same permission as the holiday list |
+
+**Path / query parameters:** none.
+
+**Request body (JSON):**
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `name` | string | yes — nonblank |
+| `start_date` | string | yes — ISO date `YYYY-MM-DD` |
+| `end_date` | string | yes — ISO date `YYYY-MM-DD`, on or after `start_date` |
+
+**Success:** `201`
+
+```json
+{
+  "id": "integer",
+  "name": "string",
+  "start_date": "string — YYYY-MM-DD",
+  "end_date": "string — YYYY-MM-DD",
+  "status": true
+}
+```
+
+**Errors:**
+
+| Status | Body |
+| --- | --- |
+| `400` | `{ "errors": { "<field>": ["<message>"] } }` — field validation (blank/missing `name`, invalid dates, end before start, unknown fields) |
+| `400` | `code` `invalid` — invalid JSON object (`detail`) |
+| `401` | Not authenticated / invalid token / inactive user |
+| `403` | Permission denied (same as holiday list) |
+| `500` | `{ "detail": "Holiday save failed.", "code": "server_error" }` |
+
+---
+
+### `PATCH /api/management/holidays/{id}`
+
+Partially update the selected holiday. Only submitted fields are persisted. The resulting record is validated (`end_date` must not precede `start_date`).
+
+| | |
+| --- | --- |
+| **Auth** | Required — Bearer access token; same permission as the holiday list |
+
+**Path parameters:**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `id` | integer | Target holiday primary key |
+
+**Request body (JSON):** all fields optional; unknown keys are rejected.
+
+| Field | Type | Constraints |
+| --- | --- | --- |
+| `name` | string | nonblank if present |
+| `start_date` | string | ISO date `YYYY-MM-DD` |
+| `end_date` | string | ISO date `YYYY-MM-DD` |
+| `status` | boolean | |
+
+**Success:** `200` — same object shape as a list row.
+
+**Errors:**
+
+| Status | Body |
+| --- | --- |
+| `400` | `{ "errors": { "<field>": ["<message>"] } }` — field validation |
+| `400` | `code` `invalid` — invalid JSON object (`detail`) |
+| `401` | Not authenticated / invalid token / inactive user |
+| `403` | Permission denied (same as holiday list) |
+| `404` | `{ "detail": "Holiday not found.", "code": "not_found" }` |
+| `500` | `{ "detail": "Holiday save failed.", "code": "server_error" }` |
+
+---
+
+### `PATCH /api/management/holidays/{id}/status`
+
+Set the holiday active/inactive flag. Does not change name or dates.
+
+| | |
+| --- | --- |
+| **Auth** | Required — Bearer access token; same permission as the holiday list |
+
+**Path parameters:**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `id` | integer | Target holiday primary key |
+
+**Request body (JSON):**
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `status` | boolean | yes |
+
+**Success:** `200`
+
+```json
+{
+  "id": "integer",
+  "status": "boolean — stored status"
+}
+```
+
+No-op when the holiday already has the requested status (`200` with same shape).
+
+**Errors:**
+
+| Status | Body |
+| --- | --- |
+| `400` | `{ "errors": { "status": ["<message>"] } }` — missing or invalid `status` |
+| `401` | Not authenticated / invalid token / inactive user |
+| `403` | Permission denied (same as holiday list) |
+| `404` | `{ "detail": "Holiday not found.", "code": "not_found" }` |
+| `500` | `{ "detail": "Holiday save failed.", "code": "server_error" }` |
+
+---
+
+### `DELETE /api/management/holidays/{id}`
+
+Delete the selected holiday.
+
+| | |
+| --- | --- |
+| **Auth** | Required — Bearer access token; same permission as the holiday list |
+
+**Path parameters:**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `id` | integer | Target holiday primary key |
+
+**Request body:** none.
+
+**Success:** `204` — empty body.
+
+**Errors:**
+
+| Status | Body |
+| --- | --- |
+| `401` | Not authenticated / invalid token / inactive user |
+| `403` | Permission denied (same as holiday list) |
+| `404` | `{ "detail": "Holiday not found.", "code": "not_found" }` |
+| `500` | `{ "detail": "Holiday deletion failed.", "code": "server_error" }` |
+
+---
+
+### `POST /api/management/holidays/import`
+
+Atomically import holidays from a CSV file. All rows are validated before any write. If any row is invalid or a duplicate, nothing is imported. An exact duplicate is the same trimmed case-insensitive name, start date and end date, regardless of status, either already stored or repeated in the file. A shared name alone is not a duplicate. Imported rows keep the status supplied in the CSV (`true` or `false`). Concurrent imports are serialised with a PostgreSQL advisory lock.
+
+| | |
+| --- | --- |
+| **Auth** | Required — Bearer access token; same permission as the holiday list |
+
+**Request:** `multipart/form-data` with file field `file`. Supported uploads are `.csv` files (or `text/csv` / `application/csv`). Headers: `name,start_date,end_date,status`. Dates are ISO `YYYY-MM-DD`.
+
+**Success:** `201`
+
+```json
+{
+  "imported_count": "integer"
+}
+```
+
+**Errors:**
+
+| Status | Body |
+| --- | --- |
+| `400` | `{ "row_errors": [ { "row": "integer — 1-based file row", "field": "string", "message": "string" } ] }` — invalid or duplicate rows, or a malformed CSV |
+| `400` | `code` `invalid` — missing file or unsupported upload (`detail`) |
+| `401` | Not authenticated / invalid token / inactive user |
+| `403` | Permission denied (same as holiday list) |
+| `500` | `{ "detail": "Holiday import failed.", "code": "server_error" }` |
+
+---
+
 ### `GET /api/calendar/activities/`
 
 List scheduled activities whose inclusive date range overlaps the requested range. Only `status` `scheduled` is included. Missing `end_date` is treated as the start date for overlap. Results ordered by `start_date` then `id`; no pagination. `count` equals `results.length` after any filter.
