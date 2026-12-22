@@ -720,6 +720,215 @@ Delete an unreferenced category. A category referenced by an activity type canno
 
 ---
 
+### `GET /api/management/activity-types`
+
+Paginated activity type list for Manage Activity Type and the Create Activity Type background table. Requires `profile.can_manage_users`. Page size is 6.
+
+| | |
+| --- | --- |
+| **Auth** | Required — Bearer access token |
+| **Permission** | Active user with `profile.can_manage_users == true` |
+
+**Query parameters:**
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `search` | string | no | Case-insensitive partial match on activity type `name`. Must not contain NUL (`\x00`). |
+| `page` | string | no | Positive integer without leading zeros, default `1`; page size is 6 |
+
+**Request body:** none.
+
+**Success:** `200`
+
+```json
+{
+  "results": [
+    {
+      "id": "integer",
+      "name": "string — stored Title / Activity Name",
+      "icon": "string | null",
+      "description": "string | null",
+      "category": "null | { \"id\": \"integer\", \"name\": \"string\" }",
+      "color": "string | null — #RRGGBB",
+      "status": "boolean",
+      "created_date": "string — ISO 8601 UTC with Z suffix"
+    }
+  ],
+  "page": "integer — current page",
+  "page_size": 6,
+  "total": "integer — count after filters"
+}
+```
+
+**Errors:**
+
+| Status | Body |
+| --- | --- |
+| `400` | `code` `invalid` — `detail` is one of: `Invalid search.`; `Invalid page: must be a positive whole number (1, 2, 3, ...).`; `Page out of range.` |
+| `401` | Not authenticated / invalid token / inactive user |
+| `403` | `{ "detail": "You do not have permission to manage activity types.", "code": "permission_denied" }` |
+| `403` | `{ "detail": "Inactive account.", "code": "permission_denied" }` |
+| `500` | `{ "detail": "Activity type list retrieval failed.", "code": "server_error" }` — no `results` payload |
+
+---
+
+### `POST /api/management/activity-types`
+
+Create an activity type from the confirmed Title and Icon inputs. New records start active with a server-generated `created_date`. `description`, `category`, and `color` are stored as `null` until a later edit. Duplicate names are allowed. Category, description, and color are **not** accepted on this endpoint.
+
+| | |
+| --- | --- |
+| **Auth** | Required — Bearer access token; same permission as the activity type list |
+
+**Path / query parameters:** none.
+
+**Request body (JSON):**
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `name` | string | yes — panel Title, nonblank |
+| `icon` | string | no — omitted or blank becomes `null` |
+
+**Success:** `201`
+
+```json
+{
+  "id": "integer",
+  "name": "string",
+  "icon": "string | null",
+  "description": null,
+  "category": null,
+  "color": null,
+  "status": true,
+  "created_date": "string — ISO 8601 UTC with Z suffix"
+}
+```
+
+**Errors:**
+
+| Status | Body |
+| --- | --- |
+| `400` | `{ "errors": { "<field>": ["<message>"] } }` — blank/missing `name`, unknown fields (`description`, `category_id`, `color`, `status`, …) |
+| `400` | `code` `invalid` — invalid JSON object (`detail`) |
+| `401` | Not authenticated / invalid token / inactive user |
+| `403` | Permission denied (same as activity type list) |
+| `500` | `{ "detail": "Activity type save failed.", "code": "server_error" }` |
+
+---
+
+### `PATCH /api/management/activity-types/{id}`
+
+Partially update the selected activity type. Only submitted fields are persisted. `created_date` is immutable. Nullable optional fields (`icon`, `description`, `category_id`, `color`) can be cleared with `null`. A newly selected category must be active; an already stored inactive category reference may be kept.
+
+| | |
+| --- | --- |
+| **Auth** | Required — Bearer access token; same permission as the activity type list |
+
+**Path parameters:**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `id` | integer | Target activity type primary key |
+
+**Request body (JSON):** all fields optional; unknown keys are rejected.
+
+| Field | Type | Constraints |
+| --- | --- | --- |
+| `name` | string | nonblank if present |
+| `icon` | string \| null | |
+| `description` | string \| null | |
+| `category_id` | integer \| null | existing category; newly selected categories must be active |
+| `color` | string \| null | six-digit hex, with or without `#`; stored as `#RRGGBB` |
+| `status` | boolean | |
+
+**Success:** `200` — same object shape as a list row.
+
+**Errors:**
+
+| Status | Body |
+| --- | --- |
+| `400` | `{ "errors": { "<field>": ["<message>"] } }` — field validation, invalid/inactive category, malformed color |
+| `400` | `code` `invalid` — invalid JSON object (`detail`) |
+| `401` | Not authenticated / invalid token / inactive user |
+| `403` | Permission denied (same as activity type list) |
+| `404` | `{ "detail": "Activity type not found.", "code": "not_found" }` |
+| `500` | `{ "detail": "Activity type save failed.", "code": "server_error" }` |
+
+---
+
+### `PATCH /api/management/activity-types/{id}/status`
+
+Set the activity type active/inactive flag. Does not change name, icon, description, category, color, `created_date`, or existing references.
+
+| | |
+| --- | --- |
+| **Auth** | Required — Bearer access token; same permission as the activity type list |
+
+**Path parameters:**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `id` | integer | Target activity type primary key |
+
+**Request body (JSON):**
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `status` | boolean | yes |
+
+**Success:** `200`
+
+```json
+{
+  "id": "integer",
+  "status": "boolean — stored status"
+}
+```
+
+No-op when the activity type already has the requested status (`200` with same shape).
+
+**Errors:**
+
+| Status | Body |
+| --- | --- |
+| `400` | `{ "errors": { "status": ["<message>"] } }` — missing or invalid `status` |
+| `401` | Not authenticated / invalid token / inactive user |
+| `403` | Permission denied (same as activity type list) |
+| `404` | `{ "detail": "Activity type not found.", "code": "not_found" }` |
+| `500` | `{ "detail": "Activity type save failed.", "code": "server_error" }` |
+
+---
+
+### `DELETE /api/management/activity-types/{id}`
+
+Delete an unreferenced activity type. An activity type referenced by a scheduled calendar activity cannot be deleted; disable it instead.
+
+| | |
+| --- | --- |
+| **Auth** | Required — Bearer access token; same permission as the activity type list |
+
+**Path parameters:**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `id` | integer | Target activity type primary key |
+
+**Request body:** none.
+
+**Success:** `204` — empty body.
+
+**Errors:**
+
+| Status | Body |
+| --- | --- |
+| `401` | Not authenticated / invalid token / inactive user |
+| `403` | Permission denied (same as activity type list) |
+| `404` | `{ "detail": "Activity type not found.", "code": "not_found" }` |
+| `409` | `{ "detail": "This activity type is referenced by a scheduled activity and cannot be deleted.", "code": "conflict" }` |
+| `500` | `{ "detail": "Activity type deletion failed.", "code": "server_error" }` |
+
+---
+
 ### `GET /api/management/holidays`
 
 Paginated holiday list for Holiday Management. Requires the same management permission as user management (`profile.can_manage_users`). Page size is 6. Holidays are dated, non-recurring records.

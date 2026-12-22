@@ -419,7 +419,7 @@ class CategoryManagementAPITestCase(TestCase):
 
     def test_status_disable_referenced_category_preserves_references(self):
         category = self._create_category("In Use")
-        activity_type = ActivityType.objects.create(title="Launch", category=category)
+        activity_type = ActivityType.objects.create(name="Launch", category=category)
         self._authenticate()
         response = self.client.patch(
             status_url(category.pk),
@@ -444,7 +444,7 @@ class CategoryManagementAPITestCase(TestCase):
 
     def test_delete_referenced_returns_conflict_and_leaves_category(self):
         category = self._create_category("Referenced")
-        ActivityType.objects.create(title="Uses it", category=category)
+        ActivityType.objects.create(name="Uses it", category=category)
         self._authenticate()
         response = self.client.delete(detail_url(category.pk))
         self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
@@ -527,7 +527,7 @@ class ConcurrentCategoryDeleteTests(TransactionTestCase):
         self.assertFalse(Category.objects.filter(pk=self.category.pk).exists())
 
     def test_referenced_category_cannot_be_deleted(self):
-        ActivityType.objects.create(title="Existing", category=self.category)
+        ActivityType.objects.create(name="Existing", category=self.category)
         codes = []
         with ThreadPoolExecutor(max_workers=2) as executor:
             futures = [executor.submit(self._delete), executor.submit(self._delete)]

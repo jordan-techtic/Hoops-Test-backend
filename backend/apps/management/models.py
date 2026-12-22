@@ -42,15 +42,25 @@ class Holiday(models.Model):
 class ActivityType(models.Model):
     """Catalog activity type. A category referenced here cannot be deleted."""
 
-    title = models.TextField()
+    name = models.TextField()
+    icon = models.TextField(null=True, blank=True)
+    description = models.TextField(null=True, blank=True)
     category = models.ForeignKey(
         Category,
         on_delete=models.PROTECT,
         related_name="activity_types",
+        null=True,
+        blank=True,
     )
+    color = models.TextField(null=True, blank=True)
+    status = models.BooleanField(default=True)
+    created_date = models.DateTimeField(auto_now_add=True, editable=False)
 
     class Meta:
         ordering = ["id"]
+        indexes = [
+            models.Index(fields=["status"]),
+        ]
 
     def __str__(self) -> str:
-        return self.title
+        return self.name

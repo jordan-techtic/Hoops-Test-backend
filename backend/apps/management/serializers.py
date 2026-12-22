@@ -1,3 +1,5 @@
+import re
+
 from rest_framework import serializers, status
 from rest_framework.response import Response
 
@@ -147,4 +149,85 @@ class HolidayUpdateSerializer(serializers.Serializer):
 
 
 class HolidayStatusSerializer(CategoryStatusSerializer):
+    pass
+
+
+ACTIVITY_TYPE_CREATE_FIELDS = frozenset({"name", "icon"})
+ACTIVITY_TYPE_UPDATE_FIELDS = frozenset(
+    {"name", "icon", "description", "category_id", "color", "status"}
+)
+COLOR_PATTERN = re.compile(r"^#?([0-9A-Fa-f]{6})$")
+INVALID_COLOR_MESSAGE = "Enter a valid six-digit hexadecimal color code."
+INVALID_CATEGORY_MESSAGE = "Invalid category."
+INACTIVE_CATEGORY_MESSAGE = "Only active categories can be selected."
+
+
+def _normalize_optional_text(value):
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        value = str(value)
+    stripped = value.strip()
+    return stripped or None
+
+
+def _normalize_color(value):
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        value = str(value)
+    stripped = value.strip()
+    if stripped == "":
+        return None
+    match = COLOR_PATTERN.fullmatch(stripped)
+    if not match:
+        raise serializers.ValidationError(INVALID_COLOR_MESSAGE)
+    return f"#{match.group(1)}"
+
+
+class ActivityTypeCreateSerializer(serializers.Serializer):
+    name = serializers.CharField(allow_blank=False)
+    icon = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+
+    def to_internal_value(self, data):
+        data = _require_object(data)
+        _reject_unknown(data, ACTIVITY_TYPE_CREATE_FIELDS)
+        if "name" not in data:
+            raise serializers.ValidationError({"name": ["This field is required."]})
+        return super().to_internal_value(data)
+
+    def validate_name(self, value: str) -> str:
+        return _normalize_name(value)
+
+    def validate_icon(self, value):
+        return _normalize_optional_text(value)
+
+
+class ActivityTypeUpdateSerializer(serializers.Serializer):
+    name = serializers.CharField(required=False, allow_blank=False)
+    icon = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    description = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    category_id = serializers.IntegerField(required=False, allow_null=True)
+    color = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    status = serializers.BooleanField(required=False)
+
+    def to_internal_value(self, data):
+        data = _require_object(data)
+        _reject_unknown(data, ACTIVITY_TYPE_UPDATE_FIELDS)
+        return super().to_internal_value(data)
+
+    def validate_name(self, value: str) -> str:
+        return _normalize_name(value)
+
+    def validate_icon(self, value):
+        return _normalize_optional_text(value)
+
+    def validate_description(self, value):
+        return _normalize_optional_text(value)
+
+    def validate_color(self, value):
+        return _normalize_color(value)
+
+
+class ActivityTypeStatusSerializer(CategoryStatusSerializer):
     pass

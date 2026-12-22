@@ -10,17 +10,25 @@ from typing import Any
 from django.db import connection, transaction
 from django.db.models import ProtectedError, QuerySet
 
-from apps.management.models import Category, Holiday
-from apps.management.serializers import END_BEFORE_START_MESSAGE
+from apps.management.models import ActivityType, Category, Holiday
+from apps.management.serializers import (
+    END_BEFORE_START_MESSAGE,
+    INACTIVE_CATEGORY_MESSAGE,
+    INVALID_CATEGORY_MESSAGE,
+)
 
 CATEGORIES_PAGE_SIZE = 6
 HOLIDAYS_PAGE_SIZE = 6
+ACTIVITY_TYPES_PAGE_SIZE = 6
 PAGE_PATTERN = re.compile(r"[1-9][0-9]*")
 PAGE_MAX_DIGITS = 9
 INVALID_PAGE_MESSAGE = "Invalid page: must be a positive whole number (1, 2, 3, ...)."
 INVALID_FILTER_MESSAGE = "Invalid filter."
 CATEGORY_REFERENCED_MESSAGE = (
     "This category is referenced by an activity type and cannot be deleted."
+)
+ACTIVITY_TYPE_REFERENCED_MESSAGE = (
+    "This activity type is referenced by a scheduled activity and cannot be deleted."
 )
 HOLIDAY_IMPORT_LOCK_KEY = 872_451_003
 CSV_HEADERS = ("name", "start_date", "end_date", "status")
@@ -478,3 +486,151 @@ def import_holidays_csv(upload) -> int:
         raise HolidaySaveError() from exc
 
     return len(pending)
+
+
+class ActivityTypeNotFoundError(Exception):
+    pass
+
+
+class ActivityTypeSaveError(Exception):
+    pass
+
+
+class ActivityTypeReferencedError(Exception):
+    def __init__(self, detail: str = ACTIVITY_TYPE_REFERENCED_MESSAGE) -> None:
+        self.detail = detail
+        super().__init__(detail)
+
+
+class ActivityTypeValidationError(Exception):
+    def __init__(self, errors: dict[str, list[str]]) -> None:
+        self.errors = errors
+        super().__init__(errors)
+
+
+def serialize_activity_type(activity_type: ActivityType) -> dict[str, Any]:
+    category = activity_type.category
+    return {
+        "id": activity_type.pk,
+        "name": activity_type.name,
+        "icon": activity_type.icon,
+        "description": activity_type.description,
+        "category": None if category is None else {"id": category.pk, "name": category.name},
+        "color": activity_type.color,
+        "status": activity_type.status,
+        "created_date": format_created_date(activity_type.created_date),
+    }
+
+
+def build_filtered_activity_type_queryset(*, search: str | None) -> QuerySet[ActivityType]:
+    _validate_optional_query_text(search, "search")
+    queryset = ActivityType.objects.select_related("category").all()
+    if search:
+        queryset = queryset.filter(name__icontains=search)
+    return queryset.order_by("id")
+
+
+def paginate_activity_types(queryset: QuerySet[ActivityType], page: int) -> list[ActivityType]:
+    start = (page - 1) * ACTIVITY_TYPES_PAGE_SIZE
+    end = start + ACTIVITY_TYPES_PAGE_SIZE
+    return list(queryset[start:end])
+
+
+def _resolve_category(
+    category_id: int | None, *, current_category_id: int | None
+) -> Category | None:
+    if category_id is None:
+        return None
+    try:
+        category = Category.objects.get(pk=category_id)
+    except Category.DoesNotExist as exc:
+        raise ActivityTypeValidationError({"category_id": [INVALID_CATEGORY_MESSAGE]}) from exc
+    if not category.status and category.pk != current_category_id:
+        raise ActivityTypeValidationError({"category_id": [INACTIVE_CATEGORY_MESSAGE]})
+    return category
+
+
+@transaction.atomic
+def create_activity_type(*, name: str, icon: str | None = None) -> ActivityType:
+    try:
+        return ActivityType.objects.create(
+            name=name,
+            icon=icon,
+            description=None,
+            category=None,
+            color=None,
+            status=True,
+        )
+    except Exception as exc:
+        raise ActivityTypeSaveError() from exc
+
+
+@transaction.atomic
+def update_activity_type(activity_type_id: int, *, fields: dict[str, Any]) -> ActivityType:
+    try:
+        activity_type = (
+            ActivityType.objects.select_related("category")
+            .select_for_update(of=("self",))
+            .get(pk=activity_type_id)
+        )
+    except ActivityType.DoesNotExist as exc:
+        raise ActivityTypeNotFoundError() from exc
+
+    if not fields:
+        return activity_type
+
+    update_fields: list[str] = []
+    if "category_id" in fields:
+        current_category_id = activity_type.category_id
+        activity_type.category = _resolve_category(
+            fields["category_id"],
+            current_category_id=current_category_id,
+        )
+        update_fields.append("category")
+
+    for field in ("name", "icon", "description", "color", "status"):
+        if field in fields:
+            setattr(activity_type, field, fields[field])
+            update_fields.append(field)
+
+    if not update_fields:
+        return activity_type
+
+    try:
+        activity_type.save(update_fields=update_fields)
+    except Exception as exc:
+        raise ActivityTypeSaveError() from exc
+    return activity_type
+
+
+@transaction.atomic
+def update_activity_type_status(activity_type_id: int, *, status_value: bool) -> ActivityType:
+    try:
+        activity_type = ActivityType.objects.select_for_update().get(pk=activity_type_id)
+    except ActivityType.DoesNotExist as exc:
+        raise ActivityTypeNotFoundError() from exc
+
+    if activity_type.status == status_value:
+        return activity_type
+
+    activity_type.status = status_value
+    try:
+        activity_type.save(update_fields=["status"])
+    except Exception as exc:
+        raise ActivityTypeSaveError() from exc
+    return activity_type
+
+
+@transaction.atomic
+def delete_activity_type(activity_type_id: int) -> None:
+    try:
+        activity_type = ActivityType.objects.select_for_update().get(pk=activity_type_id)
+    except ActivityType.DoesNotExist as exc:
+        raise ActivityTypeNotFoundError() from exc
+
+    try:
+        activity_type.delete()
+    except ProtectedError as exc:
+        raise ActivityTypeReferencedError() from exc
+    except Exception as exc:
+        raise ActivityTypeSaveError() from exc

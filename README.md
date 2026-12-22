@@ -46,7 +46,7 @@ Access to `/api/manage-users/*` requires `can_manage_users` on the user's profil
 python manage.py grant_user_manager <username>
 ```
 
-The command creates the user's profile if it is missing and is safe to run more than once. That manager can then enable or disable other accounts through the API, and can also manage categories and holidays (`/api/management/categories`, `/api/management/holidays`).
+The command creates the user's profile if it is missing and is safe to run more than once. That manager can then enable or disable other accounts through the API, and can also manage categories, holidays, and activity types (`/api/management/categories`, `/api/management/holidays`, `/api/management/activity-types`).
 
 ### Calendar access and data
 
@@ -119,15 +119,22 @@ All paths are under `/api/`. Request and response shapes: [`docs/api-contract.md
 | `PATCH` | `/api/management/holidays/<id>/status` | Bearer JWT + `can_manage_users` | Set holiday active/inactive |
 | `DELETE` | `/api/management/holidays/<id>` | Bearer JWT + `can_manage_users` | Delete a holiday |
 | `POST` | `/api/management/holidays/import` | Bearer JWT + `can_manage_users` | Atomically import holidays from CSV |
+| `GET` | `/api/management/activity-types` | Bearer JWT + `can_manage_users` | Paginated activity type list (6 per page), name search |
+| `POST` | `/api/management/activity-types` | Bearer JWT + `can_manage_users` | Create an activity type (name and optional icon) |
+| `PATCH` | `/api/management/activity-types/<id>` | Bearer JWT + `can_manage_users` | Edit name, icon, description, category, color, or status |
+| `PATCH` | `/api/management/activity-types/<id>/status` | Bearer JWT + `can_manage_users` | Set activity type active/inactive |
+| `DELETE` | `/api/management/activity-types/<id>` | Bearer JWT + `can_manage_users` | Delete an unreferenced activity type |
 | `GET` | `/api/calendar/activities/` | Bearer JWT + Marketing Team Member role | List scheduled activities in an inclusive date range |
 | `GET` | `/api/calendar/activities/<activity_id>/` | Bearer JWT + Marketing Team Member role | Activity overlay details and metrics |
 | `GET` | `/api/calendar/annotations/` | Bearer JWT + Marketing Team Member role | Observances and background calendar overlays for a date range |
 
 Calendar routes require the authenticated user's profile `role` to be exactly `Marketing Team Member` (the profile `role` field does not grant user management).
 
-Error responses use JSON: `{"detail": "<message>", "code": "<code>"}`. Category and holiday create/edit/status field validation uses `{"errors": {"<field>": ["<message>"]}}`. Holiday CSV import row failures use `{"row_errors": [{"row": <n>, "field": "<field>", "message": "<message>"}]}`.
+Error responses use JSON: `{"detail": "<message>", "code": "<code>"}`. Category, holiday, and activity-type create/edit/status field validation uses `{"errors": {"<field>": ["<message>"]}}`. Holiday CSV import row failures use `{"row_errors": [{"row": <n>, "field": "<field>", "message": "<message>"}]}`.
 
-A category that is referenced by an activity type cannot be deleted (`409`); it can still be disabled. Duplicate category names are allowed. Duplicate holiday names are allowed; CSV import treats the same trimmed name plus start and end dates as a duplicate (status is ignored for that comparison) and rejects the whole file.
+A category that is referenced by an activity type cannot be deleted (`409`); it can still be disabled. An activity type referenced by a scheduled calendar activity cannot be deleted (`409`); disabling it leaves the reference intact. Duplicate category, holiday, and activity-type names are allowed. CSV import treats the same trimmed holiday name plus start and end dates as a duplicate (status is ignored for that comparison) and rejects the whole file.
+
+Creating an activity type accepts only `name` (the panel Title) and optional `icon`. Category, description, and color are set later with `PATCH`.
 
 **Invitations:** creating an invitation stores it and sends an invitation email through Django's email backend. Accepting an invitation (sign-up from the email) is **out of scope** for this backend: an administrator creates the account (e.g. Django admin or `createsuperuser`) after inviting.
 

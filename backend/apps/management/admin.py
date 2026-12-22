@@ -21,6 +21,7 @@ class HolidayAdmin(admin.ModelAdmin):
 
 @admin.register(ActivityType)
 class ActivityTypeAdmin(admin.ModelAdmin):
-    list_display = ("title", "category")
-    search_fields = ("title",)
-    list_filter = ("category",)
+    list_display = ("name", "category", "color", "status", "created_date")
+    list_filter = ("status", "category")
+    search_fields = ("name",)
+    readonly_fields = ("created_date",)

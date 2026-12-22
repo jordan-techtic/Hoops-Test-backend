@@ -388,7 +388,7 @@ def test_full_api_end_to_end(
     assert all(row["status"] is True for row in active_only.json()["results"])
     assert category_id not in {row["id"] for row in active_only.json()["results"]}
 
-    ActivityType.objects.create(title="Uses e2e category", category_id=category_id)
+    ActivityType.objects.create(name="Uses e2e category", category_id=category_id)
     referenced_delete = client.delete(f"{categories_url}/{category_id}")
     assert referenced_delete.status_code == status.HTTP_409_CONFLICT
     assert Category.objects.filter(pk=category_id).exists()
@@ -503,6 +503,89 @@ def test_full_api_end_to_end(
     assert deleted_holiday.status_code == status.HTTP_204_NO_CONTENT
     assert not Holiday.objects.filter(pk=extra_holiday_id).exists()
     assert Holiday.objects.filter(pk=holiday_id).exists()
+
+    activity_types_url = "/api/management/activity-types"
+    client.credentials()
+    assert client.get(activity_types_url).status_code == status.HTTP_401_UNAUTHORIZED
+
+    _auth(client, member_tokens["access"])
+    assert client.get(activity_types_url).status_code == status.HTTP_403_FORBIDDEN
+    assert client.post(activity_types_url, {"name": "Blocked"}, format="json").status_code == (
+        status.HTTP_403_FORBIDDEN
+    )
+
+    _auth(client, mgr_tokens["access"])
+    blank_type = client.post(activity_types_url, {"name": "  "}, format="json")
+    assert blank_type.status_code == status.HTTP_400_BAD_REQUEST
+    assert "name" in blank_type.json()["errors"]
+
+    unsupported_create = client.post(
+        activity_types_url,
+        {"name": "With color", "color": "#112233"},
+        format="json",
+    )
+    assert unsupported_create.status_code == status.HTTP_400_BAD_REQUEST
+    assert "color" in unsupported_create.json()["errors"]
+
+    created_type = client.post(
+        activity_types_url,
+        {"name": "E2E Activity Type", "icon": "star"},
+        format="json",
+    )
+    assert created_type.status_code == status.HTTP_201_CREATED
+    created_type_body = created_type.json()
+    assert created_type_body["name"] == "E2E Activity Type"
+    assert created_type_body["icon"] == "star"
+    assert created_type_body["description"] is None
+    assert created_type_body["category"] is None
+    assert created_type_body["color"] is None
+    assert created_type_body["status"] is True
+    activity_type_id = created_type_body["id"]
+
+    duplicate_type = client.post(activity_types_url, {"name": "E2E Activity Type"}, format="json")
+    assert duplicate_type.status_code == status.HTTP_201_CREATED
+
+    listed_types = client.get(activity_types_url, {"search": "e2e activity type"})
+    assert listed_types.status_code == status.HTTP_200_OK
+    assert listed_types.json()["page_size"] == 6
+    assert listed_types.json()["total"] == 2
+
+    type_category = client.post(
+        categories_url,
+        {"name": "E2E Type Category"},
+        format="json",
+    )
+    assert type_category.status_code == status.HTTP_201_CREATED
+    type_category_id = type_category.json()["id"]
+
+    patched_type = client.patch(
+        f"{activity_types_url}/{activity_type_id}",
+        {
+            "description": "From e2e",
+            "category_id": type_category_id,
+            "color": "A1B2C3",
+        },
+        format="json",
+    )
+    assert patched_type.status_code == status.HTTP_200_OK
+    assert patched_type.json()["description"] == "From e2e"
+    assert patched_type.json()["category"]["id"] == type_category_id
+    assert patched_type.json()["color"] == "#A1B2C3"
+    assert patched_type.json()["created_date"] == created_type_body["created_date"]
+
+    disabled_type = client.patch(
+        f"{activity_types_url}/{activity_type_id}/status",
+        {"status": False},
+        format="json",
+    )
+    assert disabled_type.status_code == status.HTTP_200_OK
+    assert disabled_type.json() == {"id": activity_type_id, "status": False}
+
+    extra_type_id = duplicate_type.json()["id"]
+    deleted_type = client.delete(f"{activity_types_url}/{extra_type_id}")
+    assert deleted_type.status_code == status.HTTP_204_NO_CONTENT
+    assert not ActivityType.objects.filter(pk=extra_type_id).exists()
+    assert ActivityType.objects.filter(pk=activity_type_id).exists()
 
     activities_url = "/api/calendar/activities/"
     annotations_url = "/api/calendar/annotations/"

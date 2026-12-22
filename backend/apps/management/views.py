@@ -8,8 +8,15 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.management.permissions import CanManageCategories, CanManageHolidays
+from apps.management.permissions import (
+    CanManageActivityTypes,
+    CanManageCategories,
+    CanManageHolidays,
+)
 from apps.management.serializers import (
+    ActivityTypeCreateSerializer,
+    ActivityTypeStatusSerializer,
+    ActivityTypeUpdateSerializer,
     CategoryCreateSerializer,
     CategoryStatusSerializer,
     CategoryUpdateSerializer,
@@ -19,8 +26,13 @@ from apps.management.serializers import (
     field_error_response,
 )
 from apps.management.services import (
+    ACTIVITY_TYPES_PAGE_SIZE,
     CATEGORIES_PAGE_SIZE,
     HOLIDAYS_PAGE_SIZE,
+    ActivityTypeNotFoundError,
+    ActivityTypeReferencedError,
+    ActivityTypeSaveError,
+    ActivityTypeValidationError,
     CategoryListValidationError,
     CategoryNotFoundError,
     CategoryReferencedError,
@@ -29,20 +41,27 @@ from apps.management.services import (
     HolidayNotFoundError,
     HolidaySaveError,
     HolidayValidationError,
+    build_filtered_activity_type_queryset,
     build_filtered_category_queryset,
     build_filtered_holiday_queryset,
+    create_activity_type,
     create_category,
     create_holiday,
+    delete_activity_type,
     delete_category,
     delete_holiday,
     import_holidays_csv,
     is_supported_csv_upload,
+    paginate_activity_types,
     paginate_categories,
     paginate_holidays,
     parse_active_only,
     parse_page,
+    serialize_activity_type,
     serialize_category,
     serialize_holiday,
+    update_activity_type,
+    update_activity_type_status,
     update_category,
     update_category_status,
     update_holiday,
@@ -374,3 +393,159 @@ class HolidayImportView(ManageHolidaysPermissionMixin, APIView):
             raise HolidayImportFailedError() from None
 
         return Response({"imported_count": imported_count}, status=status.HTTP_201_CREATED)
+
+
+class ManageActivityTypesPermissionMixin:
+    permission_classes = [IsAuthenticated, CanManageActivityTypes]
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        user = request.user
+        if user and user.is_authenticated and not user.is_active:
+            raise InactiveUserDenied()
+
+
+class ActivityTypeListRetrievalError(APIException):
+    status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+    default_detail = "Activity type list retrieval failed."
+    default_code = "server_error"
+
+
+class ActivityTypeWriteError(APIException):
+    status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+    default_detail = "Activity type save failed."
+    default_code = "server_error"
+
+
+class ActivityTypeDeleteError(APIException):
+    status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+    default_detail = "Activity type deletion failed."
+    default_code = "server_error"
+
+
+class ActivityTypeConflict(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = (
+        "This activity type is referenced by a scheduled activity and cannot be deleted."
+    )
+    default_code = "conflict"
+
+
+class ActivityTypeListCreateView(ManageActivityTypesPermissionMixin, APIView):
+    def get(self, request: Request) -> Response:
+        search = request.query_params.get("search")
+        page_raw = request.query_params.get("page")
+
+        try:
+            queryset = build_filtered_activity_type_queryset(search=search)
+            total = queryset.count()
+            page = parse_page(page_raw, total, page_size=ACTIVITY_TYPES_PAGE_SIZE)
+            activity_types = paginate_activity_types(queryset, page)
+            results = [serialize_activity_type(item) for item in activity_types]
+        except CategoryListValidationError as exc:
+            raise ValidationError(exc.detail) from None
+        except Exception:
+            logger.exception("Activity type list retrieval failed")
+            raise ActivityTypeListRetrievalError() from None
+
+        return Response(
+            {
+                "results": results,
+                "page": page,
+                "page_size": ACTIVITY_TYPES_PAGE_SIZE,
+                "total": total,
+            }
+        )
+
+    def post(self, request: Request) -> Response:
+        serializer = ActivityTypeCreateSerializer(data=request.data)
+        if not serializer.is_valid():
+            if _is_non_field_detail(serializer.errors):
+                raise ValidationError(serializer.errors["detail"])
+            return field_error_response(serializer.errors)
+
+        try:
+            activity_type = create_activity_type(
+                name=serializer.validated_data["name"],
+                icon=serializer.validated_data.get("icon"),
+            )
+        except ActivityTypeSaveError:
+            logger.exception("Activity type create failed")
+            raise ActivityTypeWriteError() from None
+        except Exception:
+            logger.exception("Activity type create failed")
+            raise ActivityTypeWriteError() from None
+
+        return Response(serialize_activity_type(activity_type), status=status.HTTP_201_CREATED)
+
+
+class ActivityTypeDetailView(ManageActivityTypesPermissionMixin, APIView):
+    def patch(self, request: Request, activity_type_id: int) -> Response:
+        serializer = ActivityTypeUpdateSerializer(data=request.data)
+        if not serializer.is_valid():
+            if _is_non_field_detail(serializer.errors):
+                raise ValidationError(serializer.errors["detail"])
+            return field_error_response(serializer.errors)
+
+        try:
+            activity_type = update_activity_type(
+                activity_type_id,
+                fields=dict(serializer.validated_data),
+            )
+        except ActivityTypeNotFoundError as exc:
+            raise NotFound("Activity type not found.") from exc
+        except ActivityTypeValidationError as exc:
+            return field_error_response(exc.errors)
+        except ActivityTypeSaveError:
+            logger.exception("Activity type update failed for activity type %s", activity_type_id)
+            raise ActivityTypeWriteError() from None
+        except Exception:
+            logger.exception("Activity type update failed for activity type %s", activity_type_id)
+            raise ActivityTypeWriteError() from None
+
+        return Response(serialize_activity_type(activity_type))
+
+    def delete(self, request: Request, activity_type_id: int) -> Response:
+        try:
+            delete_activity_type(activity_type_id)
+        except ActivityTypeNotFoundError as exc:
+            raise NotFound("Activity type not found.") from exc
+        except ActivityTypeReferencedError as exc:
+            raise ActivityTypeConflict(detail=exc.detail) from None
+        except ActivityTypeSaveError:
+            logger.exception("Activity type deletion failed for activity type %s", activity_type_id)
+            raise ActivityTypeDeleteError() from None
+        except Exception:
+            logger.exception("Activity type deletion failed for activity type %s", activity_type_id)
+            raise ActivityTypeDeleteError() from None
+
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ActivityTypeStatusView(ManageActivityTypesPermissionMixin, APIView):
+    def patch(self, request: Request, activity_type_id: int) -> Response:
+        serializer = ActivityTypeStatusSerializer(data=request.data)
+        if not serializer.is_valid():
+            if _is_non_field_detail(serializer.errors):
+                raise ValidationError(serializer.errors["detail"])
+            return field_error_response(serializer.errors)
+
+        try:
+            activity_type = update_activity_type_status(
+                activity_type_id,
+                status_value=serializer.validated_data["status"],
+            )
+        except ActivityTypeNotFoundError as exc:
+            raise NotFound("Activity type not found.") from exc
+        except ActivityTypeSaveError:
+            logger.exception(
+                "Activity type status save failed for activity type %s", activity_type_id
+            )
+            raise ActivityTypeWriteError() from None
+        except Exception:
+            logger.exception(
+                "Activity type status change failed for activity type %s", activity_type_id
+            )
+            raise ActivityTypeWriteError() from None
+
+        return Response({"id": activity_type.pk, "status": activity_type.status})

@@ -1,6 +1,9 @@
 from django.urls import path
 
 from apps.management.views import (
+    ActivityTypeDetailView,
+    ActivityTypeListCreateView,
+    ActivityTypeStatusView,
     CategoryDetailView,
     CategoryListCreateView,
     CategoryStatusView,
@@ -33,5 +36,20 @@ urlpatterns = [
         "holidays/<int:holiday_id>/status",
         HolidayStatusView.as_view(),
         name="management-holiday-status",
+    ),
+    path(
+        "activity-types",
+        ActivityTypeListCreateView.as_view(),
+        name="management-activity-types",
+    ),
+    path(
+        "activity-types/<int:activity_type_id>",
+        ActivityTypeDetailView.as_view(),
+        name="management-activity-type-detail",
+    ),
+    path(
+        "activity-types/<int:activity_type_id>/status",
+        ActivityTypeStatusView.as_view(),
+        name="management-activity-type-status",
     ),
 ]
