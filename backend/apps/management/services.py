@@ -551,14 +551,22 @@ def _resolve_category(
 
 
 @transaction.atomic
-def create_activity_type(*, name: str, icon: str | None = None) -> ActivityType:
+def create_activity_type(
+    *,
+    name: str,
+    icon: str | None = None,
+    description: str | None = None,
+    category_id: int | None = None,
+    color: str | None = None,
+) -> ActivityType:
+    category = _resolve_category(category_id, current_category_id=None)
     try:
         return ActivityType.objects.create(
             name=name,
             icon=icon,
-            description=None,
-            category=None,
-            color=None,
+            description=description,
+            category=category,
+            color=color,
             status=True,
         )
     except Exception as exc:

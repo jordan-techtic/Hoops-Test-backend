@@ -120,7 +120,7 @@ All paths are under `/api/`. Request and response shapes: [`docs/api-contract.md
 | `DELETE` | `/api/management/holidays/<id>` | Bearer JWT + `can_manage_users` | Delete a holiday |
 | `POST` | `/api/management/holidays/import` | Bearer JWT + `can_manage_users` | Atomically import holidays from CSV |
 | `GET` | `/api/management/activity-types` | Bearer JWT + `can_manage_users` | Paginated activity type list (6 per page), name search |
-| `POST` | `/api/management/activity-types` | Bearer JWT + `can_manage_users` | Create an activity type (name and optional icon) |
+| `POST` | `/api/management/activity-types` | Bearer JWT + `can_manage_users` | Create an activity type (name, optional icon, category, description, color) |
 | `PATCH` | `/api/management/activity-types/<id>` | Bearer JWT + `can_manage_users` | Edit name, icon, description, category, color, or status |
 | `PATCH` | `/api/management/activity-types/<id>/status` | Bearer JWT + `can_manage_users` | Set activity type active/inactive |
 | `DELETE` | `/api/management/activity-types/<id>` | Bearer JWT + `can_manage_users` | Delete an unreferenced activity type |
@@ -134,7 +134,7 @@ Error responses use JSON: `{"detail": "<message>", "code": "<code>"}`. Category,
 
 A category that is referenced by an activity type cannot be deleted (`409`); it can still be disabled. An activity type referenced by a scheduled calendar activity cannot be deleted (`409`); disabling it leaves the reference intact. Duplicate category, holiday, and activity-type names are allowed. CSV import treats the same trimmed holiday name plus start and end dates as a duplicate (status is ignored for that comparison) and rejects the whole file.
 
-Creating an activity type accepts only `name` (the panel Title) and optional `icon`. Category, description, and color are set later with `PATCH`.
+Creating an activity type accepts `name` (the panel Title) plus optional `icon`, `description`, `category_id`, and `color` in one request. Invalid panel values create no record. New records start active.
 
 **Invitations:** creating an invitation stores it and sends an invitation email through Django's email backend. Accepting an invitation (sign-up from the email) is **out of scope** for this backend: an administrator creates the account (e.g. Django admin or `createsuperuser`) after inviting.
 

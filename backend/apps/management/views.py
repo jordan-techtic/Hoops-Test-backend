@@ -468,7 +468,12 @@ class ActivityTypeListCreateView(ManageActivityTypesPermissionMixin, APIView):
             activity_type = create_activity_type(
                 name=serializer.validated_data["name"],
                 icon=serializer.validated_data.get("icon"),
+                description=serializer.validated_data.get("description"),
+                category_id=serializer.validated_data.get("category_id"),
+                color=serializer.validated_data.get("color"),
             )
+        except ActivityTypeValidationError as exc:
+            return field_error_response(exc.errors)
         except ActivityTypeSaveError:
             logger.exception("Activity type create failed")
             raise ActivityTypeWriteError() from None

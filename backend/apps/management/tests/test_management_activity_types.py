@@ -230,25 +230,83 @@ class ActivityTypeManagementAPITestCase(TestCase):
             self.assertIn("name", response.json()["errors"])
         self.assertEqual(ActivityType.objects.count(), 0)
 
-    def test_create_rejects_unsupported_fields(self):
+    def test_create_persists_all_panel_fields_in_one_request(self):
         self._authenticate()
         response = self.client.post(
             LIST_URL,
             {
-                "name": "Blocked extras",
-                "description": "nope",
+                "name": "Launch Event",
+                "icon": "star",
+                "description": "Kick-off session",
                 "category_id": self.active_category.pk,
-                "color": "#112233",
+                "color": "AABBCC",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        body = response.json()
+        self.assertEqual(body["name"], "Launch Event")
+        self.assertEqual(body["icon"], "star")
+        self.assertEqual(body["description"], "Kick-off session")
+        self.assertEqual(
+            body["category"],
+            {"id": self.active_category.pk, "name": "Campaigns"},
+        )
+        self.assertEqual(body["color"], "#AABBCC")
+        self.assertIs(body["status"], True)
+        self.assertTrue(body["created_date"].endswith("Z"))
+        created = ActivityType.objects.get(pk=body["id"])
+        self.assertEqual(created.description, "Kick-off session")
+        self.assertEqual(created.category_id, self.active_category.pk)
+        self.assertEqual(created.color, "#AABBCC")
+        self.assertTrue(created.status)
+
+    def test_create_invalid_color_creates_no_record(self):
+        self._authenticate()
+        response = self.client.post(
+            LIST_URL,
+            {
+                "name": "Bad color",
+                "description": "Should not persist",
+                "category_id": self.active_category.pk,
+                "color": "red",
             },
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        errors = response.json()["errors"]
-        self.assertIn("description", errors)
-        self.assertIn("category_id", errors)
-        self.assertIn("color", errors)
+        self.assertIn("color", response.json()["errors"])
         self.assertEqual(ActivityType.objects.count(), 0)
 
+    def test_create_invalid_or_inactive_category_creates_no_record(self):
+        self._authenticate()
+        inactive = self.client.post(
+            LIST_URL,
+            {
+                "name": "Inactive category",
+                "description": "Should not persist",
+                "category_id": self.inactive_category.pk,
+                "color": "#112233",
+            },
+            format="json",
+        )
+        self.assertEqual(inactive.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("category_id", inactive.json()["errors"])
+
+        missing = self.client.post(
+            LIST_URL,
+            {
+                "name": "Missing category",
+                "category_id": 999999,
+                "color": "#112233",
+            },
+            format="json",
+        )
+        self.assertEqual(missing.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("category_id", missing.json()["errors"])
+        self.assertEqual(ActivityType.objects.count(), 0)
+
+    def test_create_rejects_unknown_fields(self):
+        self._authenticate()
         status_rejected = self.client.post(
             LIST_URL,
             {"name": "Blocked status", "status": False},

@@ -507,26 +507,46 @@ class FullApiEndToEndTestCase(TestCase):
         assert blank_type.status_code == status.HTTP_400_BAD_REQUEST
         assert "name" in blank_type.json()["errors"]
 
-        unsupported_create = client.post(
-            activity_types_url,
-            {"name": "With color", "color": "#112233"},
+        type_category = client.post(
+            categories_url,
+            {"name": "E2E Type Category"},
             format="json",
         )
-        assert unsupported_create.status_code == status.HTTP_400_BAD_REQUEST
-        assert "color" in unsupported_create.json()["errors"]
+        assert type_category.status_code == status.HTTP_201_CREATED
+        type_category_id = type_category.json()["id"]
+
+        invalid_create = client.post(
+            activity_types_url,
+            {
+                "name": "With color",
+                "description": "Should not persist",
+                "category_id": type_category_id,
+                "color": "red",
+            },
+            format="json",
+        )
+        assert invalid_create.status_code == status.HTTP_400_BAD_REQUEST
+        assert "color" in invalid_create.json()["errors"]
+        assert not ActivityType.objects.filter(name="With color").exists()
 
         created_type = client.post(
             activity_types_url,
-            {"name": "E2E Activity Type", "icon": "star"},
+            {
+                "name": "E2E Activity Type",
+                "icon": "star",
+                "description": "From e2e",
+                "category_id": type_category_id,
+                "color": "A1B2C3",
+            },
             format="json",
         )
         assert created_type.status_code == status.HTTP_201_CREATED
         created_type_body = created_type.json()
         assert created_type_body["name"] == "E2E Activity Type"
         assert created_type_body["icon"] == "star"
-        assert created_type_body["description"] is None
-        assert created_type_body["category"] is None
-        assert created_type_body["color"] is None
+        assert created_type_body["description"] == "From e2e"
+        assert created_type_body["category"]["id"] == type_category_id
+        assert created_type_body["color"] == "#A1B2C3"
         assert created_type_body["status"] is True
         activity_type_id = created_type_body["id"]
 
@@ -539,14 +559,6 @@ class FullApiEndToEndTestCase(TestCase):
         assert listed_types.status_code == status.HTTP_200_OK
         assert listed_types.json()["page_size"] == 6
         assert listed_types.json()["total"] == 2
-
-        type_category = client.post(
-            categories_url,
-            {"name": "E2E Type Category"},
-            format="json",
-        )
-        assert type_category.status_code == status.HTTP_201_CREATED
-        type_category_id = type_category.json()["id"]
 
         bad_color = client.patch(
             f"{activity_types_url}/{activity_type_id}",

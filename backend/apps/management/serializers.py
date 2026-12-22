@@ -152,7 +152,9 @@ class HolidayStatusSerializer(CategoryStatusSerializer):
     pass
 
 
-ACTIVITY_TYPE_CREATE_FIELDS = frozenset({"name", "icon"})
+ACTIVITY_TYPE_CREATE_FIELDS = frozenset(
+    {"name", "icon", "description", "category_id", "color"}
+)
 ACTIVITY_TYPE_UPDATE_FIELDS = frozenset(
     {"name", "icon", "description", "category_id", "color", "status"}
 )
@@ -188,6 +190,9 @@ def _normalize_color(value):
 class ActivityTypeCreateSerializer(serializers.Serializer):
     name = serializers.CharField(allow_blank=False)
     icon = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    description = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    category_id = serializers.IntegerField(required=False, allow_null=True)
+    color = serializers.CharField(required=False, allow_blank=True, allow_null=True)
 
     def to_internal_value(self, data):
         data = _require_object(data)
@@ -201,6 +206,12 @@ class ActivityTypeCreateSerializer(serializers.Serializer):
 
     def validate_icon(self, value):
         return _normalize_optional_text(value)
+
+    def validate_description(self, value):
+        return _normalize_optional_text(value)
+
+    def validate_color(self, value):
+        return _normalize_color(value)
 
 
 class ActivityTypeUpdateSerializer(serializers.Serializer):

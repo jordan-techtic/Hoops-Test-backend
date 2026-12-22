@@ -774,7 +774,7 @@ Paginated activity type list for Manage Activity Type and the Create Activity Ty
 
 ### `POST /api/management/activity-types`
 
-Create an activity type from the confirmed Title and Icon inputs. New records start active with a server-generated `created_date`. `description`, `category`, and `color` are stored as `null` until a later edit. Duplicate names are allowed. Category, description, and color are **not** accepted on this endpoint.
+Create an activity type from the panel inputs in one request. New records start active with a server-generated `created_date`. Duplicate names are allowed. Omitted optional fields are stored as `null`.
 
 | | |
 | --- | --- |
@@ -788,6 +788,9 @@ Create an activity type from the confirmed Title and Icon inputs. New records st
 | --- | --- | --- |
 | `name` | string | yes — panel Title, nonblank |
 | `icon` | string | no — omitted or blank becomes `null` |
+| `description` | string \| null | no — omitted or blank becomes `null` |
+| `category_id` | integer \| null | no — existing **active** category if supplied |
+| `color` | string \| null | no — six-digit hex, with or without `#`; stored as `#RRGGBB` |
 
 **Success:** `201`
 
@@ -796,9 +799,9 @@ Create an activity type from the confirmed Title and Icon inputs. New records st
   "id": "integer",
   "name": "string",
   "icon": "string | null",
-  "description": null,
-  "category": null,
-  "color": null,
+  "description": "string | null",
+  "category": "null | { \"id\": \"integer\", \"name\": \"string\" }",
+  "color": "string | null — #RRGGBB",
   "status": true,
   "created_date": "string — ISO 8601 UTC with Z suffix"
 }
@@ -808,7 +811,7 @@ Create an activity type from the confirmed Title and Icon inputs. New records st
 
 | Status | Body |
 | --- | --- |
-| `400` | `{ "errors": { "<field>": ["<message>"] } }` — blank/missing `name`, unknown fields (`description`, `category_id`, `color`, `status`, …) |
+| `400` | `{ "errors": { "<field>": ["<message>"] } }` — blank/missing `name`, invalid/inactive category, malformed color, unknown fields (`status`, …) |
 | `400` | `code` `invalid` — invalid JSON object (`detail`) |
 | `401` | Not authenticated / invalid token / inactive user |
 | `403` | Permission denied (same as activity type list) |
