@@ -148,6 +148,8 @@ ruff check .
 python manage.py makemigrations --check --dry-run
 ```
 
+`api/tests/test_e2e_api.py` calls every documented `/api/` endpoint (success and main error cases) against the test database, so the test command is the proof that the whole API works together.
+
 Tests use `config.test_settings`:
 
 - If any `DATABASE_*` variable is set (environment or `backend/.env`), the suite uses that PostgreSQL server (Django creates a separate `test_…` database).
